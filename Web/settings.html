@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Appearance, themes, layout density, and saved mailbox scopes.">
     <title>Settings · Exchange Control Center</title>
     <script>
         document.documentElement.dataset.theme = localStorage.getItem("modernDashboardTheme") ||
@@ -15,20 +16,32 @@
     <aside class="sidebar">
         <div class="brand">
             <span class="brand-mark" data-icon="logo"></span>
-            <div><div class="brand-name">Exchange Control Center</div><div class="brand-sub">Mailbox operations</div></div>
+            <div>
+                <div class="brand-name">Exchange Control Center</div>
+                <div class="brand-sub">Mailbox operations</div>
+            </div>
         </div>
         <nav class="nav" aria-label="Pages">
             <span class="nav-label">Workspace</span>
             <a href="index.html" data-nav="overview"><span data-icon="grid"></span>Overview</a>
-            <a href="modern/mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="thresholds.html" data-nav="thresholds"><span data-icon="alert"></span>Thresholds &amp; alerts</a>
+            <a href="permissions.html" data-nav="permissions"><span data-icon="shield"></span>Permissions &amp; map</a>
+            <a href="licensing.html" data-nav="licensing"><span data-icon="key"></span>Licensing</a>
+            <a href="retentionpolicy.html" data-nav="retention"><span data-icon="lock"></span>Retention &amp; holds</a>
+            <a href="history.html" data-nav="history"><span data-icon="history"></span>History</a>
+            <span class="nav-label nav-label-spaced">Operations</span>
             <a href="reports.html" data-nav="reports"><span data-icon="report"></span>Reports</a>
+            <a href="backups.html" data-nav="backups"><span data-icon="harddrive"></span>Backups</a>
+            <a href="scope.html" data-nav="scope"><span data-icon="layers"></span>Scoped report</a>
+            <a href="validate.html" data-nav="validate"><span data-icon="activity"></span>Validation</a>
             <span class="nav-label nav-label-spaced">Configuration</span>
             <a href="settings.html" data-nav="settings" aria-current="page"><span data-icon="settings"></span>Appearance &amp; settings</a>
             <a href="installation.html" data-nav="setup"><span data-icon="book"></span>Installation guide</a>
             <a href="classic.html" data-nav="classic"><span data-icon="classic"></span>Classic dashboard</a>
         </nav>
         <section class="sidebar-tenant" aria-label="Active workspace">
-            <span class="sidebar-tenant-label">Active scope</span>
+            <span class="sidebar-tenant-label">Active workspace</span>
             <strong id="sidebarScope">Loading...</strong>
             <span id="sidebarCollectionState" class="connection-state"><i></i>Checking collection</span>
         </section>
@@ -38,8 +51,8 @@
         <header class="topbar">
             <div class="page-title">
                 <div class="eyebrow">Configuration</div>
-                <h1>Dashboard settings</h1>
-                <div id="freshness" class="freshness">Preferences are stored in this browser.</div>
+                <h1>Appearance &amp; settings</h1>
+                <div id="freshness" class="freshness">Preferences are stored in this browser and apply across every page.</div>
             </div>
             <button id="themeToggle" type="button" class="btn btn-icon"></button>
             <button id="resetAppearance" type="button" class="btn">Reset appearance</button>
@@ -49,7 +62,7 @@
             <section class="settings-grid">
                 <article class="card">
                     <div class="card-head">
-                        <div><h2>Appearance</h2><p>ECC themes apply immediately and persist locally</p></div>
+                        <div><h2>Appearance</h2><p>ECC themes apply immediately across all dashboard pages and persist locally</p></div>
                         <span class="chip chip-plain">Live preview</span>
                     </div>
                     <div class="setting-row">
@@ -75,7 +88,7 @@
                     <div class="card-head"><div><h2>Theme behavior</h2><p>Readable foregrounds are calculated for every palette</p></div></div>
                     <dl class="facts">
                         <div><dt>Storage</dt><dd>Browser local storage</dd></div>
-                        <div><dt>Scope</dt><dd>This dashboard address</dd></div>
+                        <div><dt>Scope</dt><dd>All dashboard pages</dd></div>
                         <div><dt>Collector impact</dt><dd>None</dd></div>
                         <div><dt>Fallback</dt><dd>System light / dark</dd></div>
                     </dl>
@@ -83,22 +96,25 @@
                 </article>
 
                 <article class="card">
-                    <div class="card-head"><div><h2>Data and access</h2><p>Use the repository's existing setup and scheduling surfaces</p></div></div>
-                    <div class="settings-links">
-                        <a href="installation.html"><span data-icon="book"></span><span><strong>Installation guide</strong><small>PowerShell setup and dashboard hosting</small></span></a>
-                        <a href="validate.html"><span data-icon="check"></span><span><strong>Payload validation</strong><small>Schema and data sanity checks</small></span></a>
-                        <a href="scope.html"><span data-icon="grid"></span><span><strong>Mailbox scopes</strong><small>Review configured dashboard subsets</small></span></a>
+                    <div class="card-head"><div><h2>Saved mailbox scopes</h2><p>Configured subsets loaded from <code>scopes.json</code></p></div></div>
+                    <div id="savedScopesList" class="settings-links">
+                        <a href="scope.html"><span data-icon="layers"></span><span><strong>Scoped report</strong><small>Open filtered team and site subsets</small></span></a>
                     </div>
                 </article>
 
                 <article class="card">
-                    <div class="card-head"><div><h2>Operational safeguards</h2><p>Read-only reporting by default</p></div></div>
-                    <ul class="safeguard-list">
+                    <div class="card-head"><div><h2>Operational safeguards &amp; tools</h2><p>Read-only reporting by default</p></div></div>
+                    <ul class="safeguard-list" style="margin-bottom:16px;">
                         <li>Exchange GUIDs remain the durable mailbox key.</li>
                         <li>Theme settings never alter collected data.</li>
                         <li>Report exports reflect the selected scope and search.</li>
                         <li>Collection authentication remains in PowerShell, not the browser.</li>
                     </ul>
+                    <div class="settings-links">
+                        <a href="installation.html"><span data-icon="book"></span><span><strong>Installation guide</strong><small>PowerShell setup and dashboard hosting</small></span></a>
+                        <a href="validate.html"><span data-icon="activity"></span><span><strong>Payload validation</strong><small>Schema and data sanity checks</small></span></a>
+                        <a href="permissions.html"><span data-icon="shield"></span><span><strong>Permissions &amp; access map</strong><small>Inspect mailbox delegation coverage</small></span></a>
+                    </div>
                 </article>
             </section>
         </main>

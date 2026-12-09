@@ -3,12 +3,13 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Scoped Mailbox Report</title>
-    <link rel="stylesheet" href="styles.css">
+    <meta name="description" content="Scoped Exchange Online mailbox report for teams and sites.">
+    <title>Scoped Report · Exchange Control Center</title>
     <script>
-        const savedTheme = localStorage.getItem('dashboardTheme') || 'light';
-        document.documentElement.setAttribute('data-theme', savedTheme);
+        document.documentElement.dataset.theme = localStorage.getItem("modernDashboardTheme") ||
+            (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     </script>
+    <link rel="stylesheet" href="modern/modern.css">
 </head>
 <!--
     Scoped report.
@@ -17,135 +18,144 @@
     To hand a team a permanent report with a clean URL, copy this file (for example
     to  site-brisbane.html ) and pin the scope on the <body> tag below:
 
-        <body data-page="overview" data-scope="hpw">
+        <body data-page="overview" data-scope="hpw" data-data-root="" data-asset-root="modern/" data-page-root="">
 
     A pinned page hides the scope picker so the recipient only ever sees their own
     mailboxes. Scopes themselves are defined in scopes.json.
 -->
-<body data-page="overview">
-    <header class="app-header">
-        <div>
-            <h1>Scoped Mailbox Report</h1>
-            <p id="lastUpdated">Loading...</p>
+<body data-page="overview" data-data-root="" data-asset-root="modern/" data-page-root="">
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-mark" data-icon="logo"></span>
+            <div>
+                <div class="brand-name">Exchange Control Center</div>
+                <div class="brand-sub">Mailbox operations</div>
+            </div>
         </div>
-        <div class="header-actions">
-            <select id="themeSelect" class="theme-select" title="Change theme"></select>
-            <button id="refreshButton" class="btn-primary">Refresh now</button>
-        </div>
-    </header>
+        <nav class="nav" aria-label="Pages">
+            <span class="nav-label">Workspace</span>
+            <a href="index.html" data-nav="overview"><span data-icon="grid"></span>Overview</a>
+            <a href="mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="thresholds.html" data-nav="thresholds"><span data-icon="alert"></span>Thresholds &amp; alerts</a>
+            <a href="permissions.html" data-nav="permissions"><span data-icon="shield"></span>Permissions &amp; map</a>
+            <a href="licensing.html" data-nav="licensing"><span data-icon="key"></span>Licensing</a>
+            <a href="retentionpolicy.html" data-nav="retention"><span data-icon="lock"></span>Retention &amp; holds</a>
+            <a href="history.html" data-nav="history"><span data-icon="history"></span>History</a>
+            <span class="nav-label nav-label-spaced">Operations</span>
+            <a href="reports.html" data-nav="reports"><span data-icon="report"></span>Reports</a>
+            <a href="backups.html" data-nav="backups"><span data-icon="harddrive"></span>Backups</a>
+            <a href="scope.html" data-nav="scope" aria-current="page"><span data-icon="layers"></span>Scoped report</a>
+            <a href="validate.html" data-nav="validate"><span data-icon="activity"></span>Validation</a>
+            <span class="nav-label nav-label-spaced">Configuration</span>
+            <a href="settings.html" data-nav="settings"><span data-icon="settings"></span>Appearance &amp; settings</a>
+            <a href="installation.html" data-nav="setup"><span data-icon="book"></span>Installation guide</a>
+            <a href="classic.html" data-nav="classic"><span data-icon="classic"></span>Classic dashboard</a>
+        </nav>
+        <section class="sidebar-tenant" aria-label="Active workspace">
+            <span class="sidebar-tenant-label">Active scope</span>
+            <strong id="sidebarScope">Loading...</strong>
+            <span id="sidebarCollectionState" class="connection-state"><i></i>Checking collection</span>
+        </section>
+        <section class="share-card" aria-labelledby="shareCardTitle">
+            <h2 id="shareCardTitle">Share this scope</h2>
+            <p>Scan to open this scoped report</p>
+            <div id="sidebarQr"></div>
+        </section>
+    </aside>
 
-    <nav class="panel view-nav" aria-label="Views">
-        <strong>Views:</strong>
-        <a href="index.html">Dashboard</a> |
-        <a href="scope.html">Scoped report</a> |
-        <a href="mailbox.html">Mailbox</a> |
-        <a href="history.html">History</a> |
-        <a href="permissions.html">Permissions</a> |
-        <a href="accessmap.html">Access map</a> |
-        <a href="backups.html">Backups</a> |
-        <a href="thresholds.html">Thresholds</a>
-    </nav>
+    <div class="main">
+        <header class="topbar">
+            <div class="page-title">
+                <div class="eyebrow">Team &amp; Site Scope</div>
+                <h1>Scoped mailbox report</h1>
+                <div id="freshness" class="freshness">Loading...</div>
+            </div>
+            <label class="search" title="Supports * and ? wildcards or re: regex">
+                <span data-icon="search"></span>
+                <span class="sr-only">Search mailboxes in this scope</span>
+                <input id="searchInput" type="search" placeholder="Search mailboxes in this scope" autocomplete="off">
+            </label>
+            <label class="sr-only" for="scopeSelect">Scope</label>
+            <select id="scopeSelect" class="select" title="Select mailbox scope"></select>
+            <button id="themeToggle" type="button" class="btn btn-icon"></button>
+            <button id="refreshButton" type="button" class="btn btn-icon" aria-label="Reload data"><span data-icon="refresh"></span></button>
+            <button type="button" class="btn btn-primary" data-open-share><span data-icon="qr"></span>Share</button>
+        </header>
 
-    <main>
-        <section id="scopeBanner" class="scope-banner" hidden></section>
-
-        <section class="panel search-panel">
-            <div class="search-panel-head">
+        <main id="content" class="content">
+            <section id="scopeIntroBanner" class="report-intro card">
                 <div>
-                    <h2>Mailbox finder</h2>
-                    <p id="searchStatus" class="panel-subtitle">Loading mailbox index...</p>
+                    <span class="eyebrow">Active mailbox scope</span>
+                    <h2>Loading scope...</h2>
+                    <p>Scopes are configured in <code>scopes.json</code>.</p>
                 </div>
-                <button id="clearSearchBtn" class="btn-secondary">Clear</button>
-            </div>
-            <div class="search-shell">
-                <label class="sr-only" for="mailboxSearch">Find Mailbox</label>
-                <input id="mailboxSearch" autocomplete="off" placeholder="Search mailboxes in this scope">
-                <button id="openMailboxBtn" class="btn-primary" type="button">Open mailbox view</button>
-            </div>
-            <div id="selectedMailboxSummary" class="selected-mailbox-summary" hidden></div>
-            <section id="searchResultsPanel" class="search-results-panel" hidden>
-                <div class="search-results-head">
-                    <strong id="searchResultsTitle">Matches</strong>
-                    <span id="searchResultsMeta"></span>
-                </div>
-                <div id="searchResults" class="search-results"></div>
+                <span class="report-count">0 mailboxes</span>
             </section>
-        </section>
 
-        <section class="cards">
-            <article><span class="label">Mailboxes</span><strong id="mailboxCount">0</strong></article>
-            <article><span class="label">Primary storage</span><strong id="totalStorage">0 GB</strong></article>
-            <article><span class="label">Archive storage</span><strong id="totalArchiveStorage">0 GB</strong></article>
-            <article><span class="label">Threshold alerts</span><strong id="thresholdCount">0</strong></article>
-            <article><span class="label">Largest mailbox</span><strong id="largestMailbox">N/A</strong></article>
-        </section>
+            <section id="kpis" class="grid grid-kpi" aria-label="Key figures">
+                <div class="card skeleton"></div><div class="card skeleton"></div><div class="card skeleton"></div><div class="card skeleton"></div>
+            </section>
 
-        <section id="selectedMailboxPanel" class="panel selected-mailbox-panel" hidden></section>
+            <section class="grid grid-wide">
+                <article class="card">
+                    <div class="card-head"><div><h2>Storage trend</h2><p>Total primary and archive storage per collection day</p></div></div>
+                    <div id="trendChart"><div class="skeleton"></div></div>
+                </article>
+                <article class="card">
+                    <div class="card-head"><div><h2>Mailbox health</h2><p>Quota status across the active scope</p></div></div>
+                    <div id="healthChart"><div class="skeleton"></div></div>
+                </article>
+            </section>
 
-        <section class="chart-grid chart-grid-overview">
-            <article class="panel">
-                <h2>Mailbox health</h2>
-                <canvas id="usageDonutChart" width="520" height="360"></canvas>
-            </article>
-            <article class="panel">
-                <h2>Top storage consumers</h2>
-                <canvas id="topStorageChart" width="760" height="420"></canvas>
-            </article>
-            <article class="panel">
-                <h2>Usage distribution</h2>
-                <canvas id="usageHistogramChart" width="520" height="360"></canvas>
-            </article>
-            <article class="panel">
-                <h2>Quota pressure</h2>
-                <canvas id="alertStatusChart" width="520" height="360"></canvas>
-            </article>
-        </section>
+            <section class="grid grid-3">
+                <article class="card">
+                    <div class="card-head"><div><h2>Quota usage distribution</h2><p>Mailboxes by percentage of quota used</p></div></div>
+                    <div id="distributionChart"><div class="skeleton"></div></div>
+                </article>
+                <article class="card">
+                    <div class="card-head"><div><h2>Top storage consumers</h2><p>Largest primary mailboxes</p></div></div>
+                    <div id="topChart"><div class="skeleton"></div></div>
+                </article>
+                <article class="card">
+                    <div class="card-head"><div><h2>Logon activity</h2><p>Time since each mailbox was last used</p></div></div>
+                    <div id="activityChart"><div class="skeleton"></div></div>
+                </article>
+            </section>
 
-        <section class="panel">
-            <div class="table-header">
-                <div>
-                    <h2 id="tableTitle">Current usage</h2>
-                    <p id="tableMeta" class="panel-subtitle"></p>
+            <section class="card">
+                <div class="card-head">
+                    <div><h2>Scoped mailboxes</h2><p id="tableMeta"></p></div>
+                    <a class="btn btn-primary" href="reports.html" data-nav="reports">Export report</a>
                 </div>
-                <div class="table-controls">
-                    <label class="page-size-label">Show
-                        <select class="page-size-select" data-pagination-key="usageTable">
-                            <option value="10">10</option>
-                            <option value="20">20</option>
-                            <option value="50" selected>50</option>
-                            <option value="100">100</option>
-                        </select> per page
-                    </label>
-                    <div class="export-group">
-                        <span>Export:</span>
-                        <button class="btn-export" data-export="usageTable" data-format="json">JSON</button>
-                        <button class="btn-export" data-export="usageTable" data-format="csv">CSV</button>
-                        <button class="btn-export" data-export="usageTable" data-format="pdf">PDF</button>
-                    </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead id="tableHead"></thead>
+                        <tbody id="tableBody"></tbody>
+                    </table>
                 </div>
-            </div>
-            <div id="usageTablePagination" class="pagination-bar"></div>
-            <div class="table-wrap">
-                <table id="usageTable">
-                    <thead>
-                        <tr>
-                            <th>Mailbox</th>
-                            <th>SMTP Address</th>
-                            <th>Storage GB</th>
-                            <th>Items</th>
-                            <th>Quota GB</th>
-                            <th>Usage %</th>
-                            <th>Permissions</th>
-                            <th>Record refreshed</th>
-                            <th>Last logon</th>
-                            <th>Mailbox created</th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
-        </section>
-    </main>
-    <script defer src="dashboard.js"></script>
+                <div id="pager" class="pager"></div>
+            </section>
+        </main>
+    </div>
+</div>
+
+<dialog id="shareDialog" class="share" aria-labelledby="shareTitle">
+    <div class="share-body">
+        <h2 id="shareTitle">Share this view</h2>
+        <p data-share-title></p>
+        <div class="share-qr" data-share-qr></div>
+        <div class="share-url" data-share-url></div>
+        <div class="share-actions">
+            <button type="button" class="btn btn-primary" data-copy-link><span data-icon="copy"></span>Copy link</button>
+            <button type="button" class="btn" data-download-qr><span data-icon="download"></span>Download QR</button>
+            <button type="button" class="btn" data-close-share><span data-icon="close"></span>Close</button>
+        </div>
+    </div>
+</dialog>
+
+<script defer src="modern/qrcode.js"></script>
+<script defer src="modern/reporting.js"></script>
+<script defer src="modern/modern.js"></script>
 </body>
 </html>

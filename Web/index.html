@@ -11,7 +11,7 @@
     </script>
     <link rel="stylesheet" href="modern/modern.css">
 </head>
-<body data-page="overview" data-data-root="" data-asset-root="modern/" data-page-root="modern/">
+<body data-page="overview" data-data-root="" data-asset-root="modern/" data-page-root="">
 <div class="shell">
     <aside class="sidebar">
         <div class="brand">
@@ -24,8 +24,17 @@
         <nav class="nav" aria-label="Pages">
             <span class="nav-label">Workspace</span>
             <a href="index.html" data-nav="overview" aria-current="page"><span data-icon="grid"></span>Overview</a>
-            <a href="modern/mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="thresholds.html" data-nav="thresholds"><span data-icon="alert"></span>Thresholds &amp; alerts</a>
+            <a href="permissions.html" data-nav="permissions"><span data-icon="shield"></span>Permissions &amp; map</a>
+            <a href="licensing.html" data-nav="licensing"><span data-icon="key"></span>Licensing</a>
+            <a href="retentionpolicy.html" data-nav="retention"><span data-icon="lock"></span>Retention &amp; holds</a>
+            <a href="history.html" data-nav="history"><span data-icon="history"></span>History</a>
+            <span class="nav-label nav-label-spaced">Operations</span>
             <a href="reports.html" data-nav="reports"><span data-icon="report"></span>Reports</a>
+            <a href="backups.html" data-nav="backups"><span data-icon="harddrive"></span>Backups</a>
+            <a href="scope.html" data-nav="scope"><span data-icon="layers"></span>Scoped report</a>
+            <a href="validate.html" data-nav="validate"><span data-icon="activity"></span>Validation</a>
             <span class="nav-label nav-label-spaced">Configuration</span>
             <a href="settings.html" data-nav="settings"><span data-icon="settings"></span>Appearance &amp; settings</a>
             <a href="installation.html" data-nav="setup"><span data-icon="book"></span>Installation guide</a>
@@ -50,10 +59,10 @@
                 <h1>Tenant mailbox overview</h1>
                 <div id="freshness" class="freshness">Loading...</div>
             </div>
-            <label class="search">
+            <label class="search" title="Supports * and ? wildcards or re: regex">
                 <span data-icon="search"></span>
                 <span class="sr-only">Search mailboxes</span>
-                <input id="searchInput" type="search" placeholder="Search name or SMTP address" autocomplete="off">
+                <input id="searchInput" type="search" placeholder="Search name, SMTP, GUID, or *wildcard*" autocomplete="off">
             </label>
             <label class="sr-only" for="scopeSelect">Scope</label>
             <select id="scopeSelect" class="select" title="Limit this view to a group of mailboxes"></select>
@@ -102,10 +111,10 @@
                         <div><h2>Quick actions</h2><p>Open focused mailbox investigations and exports</p></div>
                     </div>
                     <div id="quickActions" class="quick-actions">
-                        <a href="modern/mailbox.html" data-nav="mailbox"><span data-icon="search"></span><strong>Find a mailbox</strong><small>Open mailbox-level details and history</small></a>
+                        <a href="mailbox.html" data-nav="mailbox"><span data-icon="search"></span><strong>Find a mailbox</strong><small>Open mailbox-level details and history</small></a>
                         <a href="reports.html" data-nav="reports" data-open-report="capacity"><span data-icon="report"></span><strong>Capacity review</strong><small>Export quota and storage pressure</small></a>
-                        <a href="thresholds.html" data-nav="classic"><span data-icon="alert"></span><strong>Threshold report</strong><small>Review warning and critical mailboxes</small></a>
-                        <a href="permissions.html" data-nav="classic"><span data-icon="users"></span><strong>Permission report</strong><small>Inspect mailbox delegation coverage</small></a>
+                        <a href="thresholds.html" data-nav="thresholds"><span data-icon="alert"></span><strong>Thresholds &amp; alerts</strong><small>Review warning and critical mailboxes</small></a>
+                        <a href="permissions.html" data-nav="permissions"><span data-icon="shield"></span><strong>Permissions &amp; map</strong><small>Inspect mailbox delegation coverage</small></a>
                     </div>
                 </article>
             </section>

@@ -171,11 +171,215 @@
             .join("\r\n");
     }
 
+    function classifyPermissionKind(permission) {
+        if (!permission || typeof permission !== "object") return "Other";
+        const explicit = String(
+            permission.PermissionKind ?? permission.permissionKind ??
+            permission.PermissionType ?? permission.permissionType ?? ""
+        ).trim();
+        const normalizedExplicit = explicit.toLowerCase().replace(/[^a-z]/g, "");
+        if (normalizedExplicit === "fullaccess") return "FullAccess";
+        if (normalizedExplicit === "sendas") return "SendAs";
+        if (normalizedExplicit === "sendonbehalf") return "SendOnBehalf";
+        if (normalizedExplicit === "readpermission" || normalizedExplicit === "read") return "ReadPermission";
+
+        const rights = []
+            .concat(permission.AccessRights ?? permission.accessRights ?? permission.Rights ?? [])
+            .map(item => String(item || "").toLowerCase().replace(/[^a-z]/g, ""))
+            .join(" ");
+        if (rights.includes("sendonbehalf")) return "SendOnBehalf";
+        if (rights.includes("sendas")) return "SendAs";
+        if (rights.includes("fullaccess")) return "FullAccess";
+        if (rights.includes("readpermission") || rights === "read") return "ReadPermission";
+        return explicit || "Other";
+    }
+
+    function matchesSearchPattern(value, query) {
+        const text = String(value || "");
+        const raw = String(query || "").trim();
+        if (!raw) return true;
+        if (!text) return false;
+        try {
+            if (raw.toLowerCase().startsWith("re:")) {
+                return new RegExp(raw.slice(3), "i").test(text);
+            }
+            if (raw.includes("*") || raw.includes("?")) {
+                const escaped = raw.toLowerCase().replace(/[.+^${}()|[\]\\]/g, "\\$&");
+                return new RegExp(`^${escaped.replace(/\*/g, ".*").replace(/\?/g, ".")}$`).test(text.toLowerCase());
+            }
+        } catch {
+            return false;
+        }
+        return text.toLowerCase().includes(raw.toLowerCase());
+    }
+
+    function buildAccessMap(mailboxes, options = {}) {
+        if (!Array.isArray(mailboxes)) throw new TypeError("Mailboxes must be an array.");
+        const query = String(options.query || "").trim();
+        const kindFilter = String(options.kind || "").trim();
+        const principalFilter = String(options.principal || "").trim().toLowerCase();
+        const mailboxFilter = String(options.mailboxKey || "").trim().toLowerCase();
+        const sharedOnly = Boolean(options.sharedOnly);
+
+        const rows = [];
+        let unavailableCount = 0;
+
+        for (const mailbox of mailboxes) {
+            if (sharedOnly && !/shared/i.test(String(mailbox.type || ""))) continue;
+            if (mailboxFilter) {
+                const key = String(mailbox.key || mailbox.guid || mailbox.smtp || "").toLowerCase();
+                if (key !== mailboxFilter &&
+                    String(mailbox.guid || "").toLowerCase() !== mailboxFilter &&
+                    String(mailbox.smtp || "").toLowerCase() !== mailboxFilter) {
+                    continue;
+                }
+            }
+            if (mailbox.permissions === null || mailbox.permissions === undefined) {
+                unavailableCount++;
+                continue;
+            }
+            if (!Array.isArray(mailbox.permissions)) continue;
+
+            for (const perm of mailbox.permissions) {
+                if (!perm || typeof perm !== "object") continue;
+                const delegateUser = String(perm.User ?? perm.user ?? perm.Delegate ?? perm.delegateUser ?? "").trim();
+                if (!delegateUser) continue;
+
+                const kind = classifyPermissionKind(perm);
+                if (kindFilter && kindFilter !== "all") {
+                    if (kindFilter === "Other") {
+                        if (["FullAccess", "SendAs", "SendOnBehalf"].includes(kind)) continue;
+                    } else if (kind !== kindFilter) {
+                        continue;
+                    }
+                }
+
+                if (principalFilter && delegateUser.toLowerCase() !== principalFilter) continue;
+
+                if (query) {
+                    const matchMailbox =
+                        matchesSearchPattern(mailbox.name, query) ||
+                        matchesSearchPattern(mailbox.smtp, query) ||
+                        matchesSearchPattern(mailbox.alias, query) ||
+                        matchesSearchPattern(mailbox.guid, query);
+                    const matchDelegate = matchesSearchPattern(delegateUser, query);
+                    if (!matchMailbox && !matchDelegate) continue;
+                }
+
+                const accessRights = []
+                    .concat(perm.AccessRights ?? perm.accessRights ?? perm.Rights ?? [])
+                    .map(String)
+                    .filter(Boolean);
+
+                rows.push({
+                    exchangeGuid: mailbox.guid || "",
+                    mailboxKey: mailbox.key || mailbox.guid || mailbox.smtp || "",
+                    mailboxDisplayName: mailbox.name || mailbox.smtp || mailbox.guid || "Unknown mailbox",
+                    mailboxSmtpAddress: mailbox.smtp || "",
+                    mailboxAlias: mailbox.alias || "",
+                    mailboxType: mailbox.type || "Unknown",
+                    delegateUser,
+                    permissionKind: kind,
+                    accessRights: accessRights.length ? accessRights : [kind],
+                    isInherited: Boolean(perm.IsInherited ?? perm.isInherited),
+                    deny: Boolean(perm.Deny ?? perm.deny)
+                });
+            }
+        }
+
+        rows.sort((a, b) =>
+            a.delegateUser.localeCompare(b.delegateUser, undefined, { sensitivity: "base" }) ||
+            a.mailboxDisplayName.localeCompare(b.mailboxDisplayName, undefined, { sensitivity: "base" })
+        );
+
+        const principalMap = new Map();
+        const distinctMailboxes = new Set();
+
+        for (const row of rows) {
+            distinctMailboxes.add((row.exchangeGuid || row.mailboxSmtpAddress || row.mailboxDisplayName).toLowerCase());
+            const pKey = row.delegateUser.toLowerCase();
+            let principal = principalMap.get(pKey);
+            if (!principal) {
+                principal = {
+                    delegateUser: row.delegateUser,
+                    fullAccessCount: 0,
+                    sendAsCount: 0,
+                    sendOnBehalfCount: 0,
+                    readCount: 0,
+                    otherCount: 0,
+                    mailboxLinks: new Map()
+                };
+                principalMap.set(pKey, principal);
+            }
+
+            if (row.permissionKind === "FullAccess") principal.fullAccessCount++;
+            else if (row.permissionKind === "SendAs") principal.sendAsCount++;
+            else if (row.permissionKind === "SendOnBehalf") principal.sendOnBehalfCount++;
+            else if (row.permissionKind === "ReadPermission") principal.readCount++;
+            else principal.otherCount++;
+
+            const mKey = (row.exchangeGuid || row.mailboxSmtpAddress || row.mailboxDisplayName).toLowerCase();
+            let link = principal.mailboxLinks.get(mKey);
+            if (!link) {
+                link = {
+                    exchangeGuid: row.exchangeGuid,
+                    mailboxKey: row.mailboxKey,
+                    displayName: row.mailboxDisplayName,
+                    primarySmtpAddress: row.mailboxSmtpAddress,
+                    alias: row.mailboxAlias,
+                    type: row.mailboxType,
+                    permissionKinds: [],
+                    accessRights: []
+                };
+                principal.mailboxLinks.set(mKey, link);
+            }
+            if (!link.permissionKinds.includes(row.permissionKind)) {
+                link.permissionKinds.push(row.permissionKind);
+            }
+            for (const right of row.accessRights) {
+                if (!link.accessRights.includes(right)) link.accessRights.push(right);
+            }
+        }
+
+        const principals = [...principalMap.values()]
+            .map(p => {
+                const links = [...p.mailboxLinks.values()].sort((a, b) =>
+                    a.displayName.localeCompare(b.displayName, undefined, { sensitivity: "base" })
+                );
+                return {
+                    delegateUser: p.delegateUser,
+                    mailboxCount: links.length,
+                    fullAccessCount: p.fullAccessCount,
+                    sendAsCount: p.sendAsCount,
+                    sendOnBehalfCount: p.sendOnBehalfCount,
+                    readCount: p.readCount,
+                    otherCount: p.otherCount,
+                    mailboxes: links
+                };
+            })
+            .sort((a, b) =>
+                b.mailboxCount - a.mailboxCount ||
+                a.delegateUser.localeCompare(b.delegateUser, undefined, { sensitivity: "base" })
+            );
+
+        return {
+            principalCount: principals.length,
+            delegationCount: rows.length,
+            mailboxesWithDelegatesCount: distinctMailboxes.size,
+            unavailableCount,
+            principals,
+            rows
+        };
+    }
+
     return {
         aggregate,
+        buildAccessMap,
         buildReport,
+        classifyPermissionKind,
         daysSince,
         finiteNumber,
+        matchesSearchPattern,
         statusOf,
         toCsv
     };

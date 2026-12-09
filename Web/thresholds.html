@@ -1,109 +1,98 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8" />
-    <title>Mailbox Thresholds</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="stylesheet" href="styles.css" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Exchange Online mailbox quota thresholds and alert review.">
+    <title>Thresholds &amp; Alerts · Exchange Control Center</title>
     <script>
-        const savedTheme = localStorage.getItem('dashboardTheme') || 'light';
-        document.documentElement.setAttribute('data-theme', savedTheme);
+        document.documentElement.dataset.theme = localStorage.getItem("modernDashboardTheme") ||
+            (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     </script>
+    <link rel="stylesheet" href="modern/modern.css">
 </head>
-<body data-page="thresholds">
-    <header class="app-header">
-        <div>
-            <h1>Mailbox Thresholds</h1>
-            <p id="lastUpdated">Loading...</p>
+<body data-page="thresholds" data-data-root="" data-asset-root="modern/" data-page-root="">
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-mark" data-icon="logo"></span>
+            <div>
+                <div class="brand-name">Exchange Control Center</div>
+                <div class="brand-sub">Mailbox operations</div>
+            </div>
         </div>
-        <div class="header-actions">
-            <select id="themeSelect" class="theme-select" title="Change theme"></select>
-            <button id="refreshButton" class="btn-primary">Refresh now</button>
+        <nav class="nav" aria-label="Pages">
+            <span class="nav-label">Workspace</span>
+            <a href="index.html" data-nav="overview"><span data-icon="grid"></span>Overview</a>
+            <a href="mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="thresholds.html" data-nav="thresholds" aria-current="page"><span data-icon="alert"></span>Thresholds &amp; alerts</a>
+            <a href="permissions.html" data-nav="permissions"><span data-icon="shield"></span>Permissions &amp; map</a>
+            <a href="licensing.html" data-nav="licensing"><span data-icon="key"></span>Licensing</a>
+            <a href="retentionpolicy.html" data-nav="retention"><span data-icon="lock"></span>Retention &amp; holds</a>
+            <a href="history.html" data-nav="history"><span data-icon="history"></span>History</a>
+            <span class="nav-label nav-label-spaced">Operations</span>
+            <a href="reports.html" data-nav="reports"><span data-icon="report"></span>Reports</a>
+            <a href="backups.html" data-nav="backups"><span data-icon="harddrive"></span>Backups</a>
+            <a href="scope.html" data-nav="scope"><span data-icon="layers"></span>Scoped report</a>
+            <a href="validate.html" data-nav="validate"><span data-icon="activity"></span>Validation</a>
+            <span class="nav-label nav-label-spaced">Configuration</span>
+            <a href="settings.html" data-nav="settings"><span data-icon="settings"></span>Appearance &amp; settings</a>
+            <a href="installation.html" data-nav="setup"><span data-icon="book"></span>Installation guide</a>
+            <a href="classic.html" data-nav="classic"><span data-icon="classic"></span>Classic dashboard</a>
+        </nav>
+        <section class="sidebar-tenant" aria-label="Active workspace">
+            <span class="sidebar-tenant-label">Active scope</span>
+            <strong id="sidebarScope">Loading...</strong>
+            <span id="sidebarCollectionState" class="connection-state"><i></i>Checking collection</span>
+        </section>
+        <section class="share-card" aria-labelledby="shareCardTitle">
+            <h2 id="shareCardTitle">Share this view</h2>
+            <p>Preserve scope and threshold limits</p>
+            <div id="sidebarQr"></div>
+        </section>
+    </aside>
+
+    <div class="main">
+        <header class="topbar">
+            <div class="page-title">
+                <div class="eyebrow">Capacity &amp; Quotas</div>
+                <h1>Thresholds &amp; alerts</h1>
+                <div id="freshness" class="freshness">Loading...</div>
+            </div>
+            <label class="search" title="Supports * and ? wildcards or re: regex">
+                <span data-icon="search"></span>
+                <span class="sr-only">Search mailboxes</span>
+                <input id="searchInput" type="search" placeholder="Search warning and critical mailboxes" autocomplete="off">
+            </label>
+            <label class="sr-only" for="scopeSelect">Scope</label>
+            <select id="scopeSelect" class="select" title="Limit this view to a group of mailboxes"></select>
+            <button id="themeToggle" type="button" class="btn btn-icon"></button>
+            <button id="refreshButton" type="button" class="btn btn-icon" aria-label="Reload data"><span data-icon="refresh"></span></button>
+            <button type="button" class="btn btn-primary" data-open-share><span data-icon="qr"></span>Share</button>
+        </header>
+
+        <main id="thresholdsContent" class="content">
+            <section class="card"><div class="skeleton" style="min-height:240px"></div></section>
+        </main>
+    </div>
+</div>
+
+<dialog id="shareDialog" class="share" aria-labelledby="shareTitle">
+    <div class="share-body">
+        <h2 id="shareTitle">Share this view</h2>
+        <p data-share-title></p>
+        <div class="share-qr" data-share-qr></div>
+        <div class="share-url" data-share-url></div>
+        <div class="share-actions">
+            <button type="button" class="btn btn-primary" data-copy-link><span data-icon="copy"></span>Copy link</button>
+            <button type="button" class="btn" data-download-qr><span data-icon="download"></span>Download QR</button>
+            <button type="button" class="btn" data-close-share><span data-icon="close"></span>Close</button>
         </div>
-    </header>
+    </div>
+</dialog>
 
-    <nav class="panel view-nav" aria-label="Views">
-        <strong>Views:</strong>
-        <a href="index.html">Dashboard</a> |
-        <a href="scope.html">Scoped report</a> |
-        <a href="mailbox.html">Mailbox</a> |
-        <a href="history.html">History</a> |
-        <a href="permissions.html">Permissions</a> |
-        <a href="accessmap.html">Access map</a> |
-        <a href="backups.html">Backups</a> |
-        <a href="thresholds.html">Thresholds</a> |
-        <a href="licensing.html">Licensing</a> |
-        <a href="retentionpolicy.html">Retention Policy</a> |
-        <a href="validate.html">Validate</a>
-    </nav>
-
-    <main>
-        <section id="scopeBanner" class="scope-banner" hidden></section>
-        <section class="panel search-panel">
-            <div class="search-panel-head">
-                <div>
-                    <h2>Threshold monitor</h2>
-                    <p id="searchStatus" class="panel-subtitle">View all alerts or select one mailbox for a focused view.</p>
-                </div>
-                <button id="clearSearchBtn" class="btn-secondary">Clear</button>
-            </div>
-            <div class="search-shell">
-                <label class="sr-only" for="mailboxSearch">Find Mailbox</label>
-                <input id="mailboxSearch" autocomplete="off" placeholder="Search warning and critical mailboxes">
-                <button id="openMailboxBtn" class="btn-primary" type="button">Open mailbox view</button>
-            </div>
-            <div id="selectedMailboxSummary" class="selected-mailbox-summary" hidden></div>
-            <section id="searchResultsPanel" class="search-results-panel" hidden>
-                <div class="search-results-head">
-                    <strong id="searchResultsTitle">Matches</strong>
-                    <span id="searchResultsMeta"></span>
-                </div>
-                <div id="searchResults" class="search-results"></div>
-            </section>
-        </section>
-
-        <section id="selectedMailboxPanel" class="panel selected-mailbox-panel" hidden></section>
-
-        <section class="panel critical-panel">
-            <div class="table-header">
-                <div>
-                    <h2>Mailboxes at or above 85% utilisation</h2>
-                    <p id="tableMeta" class="panel-subtitle"></p>
-                </div>
-                <div class="table-controls">
-                    <label class="page-size-label">Show
-                        <select class="page-size-select" data-pagination-key="thresholdTable">
-                            <option value="10">10</option>
-                            <option value="20">20</option>
-                            <option value="50" selected>50</option>
-                            <option value="100">100</option>
-                        </select> per page
-                    </label>
-                    <div class="export-group">
-                        <span>Export:</span>
-                        <button class="btn-export" data-export="thresholdTable" data-format="json">JSON</button>
-                        <button class="btn-export" data-export="thresholdTable" data-format="csv">CSV</button>
-                        <button class="btn-export" data-export="thresholdTable" data-format="pdf">PDF</button>
-                    </div>
-                </div>
-            </div>
-            <div id="thresholdTablePagination" class="pagination-bar"></div>
-            <div class="table-wrap">
-                <table id="thresholdTable">
-                    <thead>
-                        <tr>
-                            <th>Mailbox</th>
-                            <th>Storage GB</th>
-                            <th>Quota GB</th>
-                            <th>Usage %</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
-        </section>
-    </main>
-    <script defer src="dashboard.js"></script>
+<script defer src="modern/qrcode.js"></script>
+<script defer src="modern/reporting.js"></script>
+<script defer src="modern/modern.js"></script>
 </body>
 </html>

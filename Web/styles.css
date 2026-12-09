@@ -1221,3 +1221,74 @@ th.sorted-desc::after {
         grid-column: 2;
     }
 }
+
+/* ── Exchange Control Center shell bridge for classic.html ─── */
+body.ecc-classic {
+    padding: 0;
+    margin: 0;
+    font-family: var(--font);
+    color: var(--text);
+    background: var(--bg-accent), var(--bg);
+    background-attachment: fixed;
+    --bg-color: var(--bg);
+    --panel-bg: var(--surface);
+    --panel-alt-bg: var(--surface-2);
+    --text-primary: var(--text);
+    --text-secondary: var(--text-2);
+    --border-color: var(--border);
+    --nav-link: var(--primary);
+    --nav-link-hover: var(--primary-2);
+    --chart-primary: var(--primary);
+    --chart-secondary: var(--primary-2);
+    --chart-success: var(--ok);
+    --chart-warning: var(--warn);
+    --chart-danger: var(--crit);
+    --chart-muted: var(--muted);
+}
+
+body.ecc-classic .content > * {
+    min-width: 0;
+}
+
+body.ecc-classic .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+body.ecc-classic .btn-primary {
+    color: #fff;
+    border: 0;
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    box-shadow: 0 6px 18px rgba(79, 70, 229, 0.28);
+}
+
+body.ecc-classic .cards {
+    margin-bottom: 0;
+}
+
+body.ecc-classic .cards article {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+
+body.ecc-classic .topbar .theme-select {
+    height: 38px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 0 14px;
+}
+
+body.ecc-classic .table-wrap {
+    margin: 0;
+    max-width: 100%;
+    overflow-x: auto;
+}
+

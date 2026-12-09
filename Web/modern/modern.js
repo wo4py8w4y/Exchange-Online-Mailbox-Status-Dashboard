@@ -3,10 +3,12 @@
 const DATA_ROOT = document.body?.dataset.dataRoot ?? "../";
 const ASSET_ROOT = document.body?.dataset.assetRoot ?? "";
 const PAGE_ROOT = document.body?.dataset.pageRoot ?? "";
+const PINNED_SCOPE = (document.body?.dataset.scope || "").trim();
 const DATA_URL = `${DATA_ROOT}data.json`;
 const HISTORY_URL = `${DATA_ROOT}history.json`;
 const SCOPES_URL = `${DATA_ROOT}scopes.json`;
 const COLLECTION_STATUS_URL = `${DATA_ROOT}collection-status.json`;
+const BACKUP_STATUS_URL = `${DATA_ROOT}Backups/backup-status.json`;
 const THEMES_URL = `${ASSET_ROOT}themes.json`;
 const WARNING_THRESHOLD = 85;
 const CRITICAL_THRESHOLD = 94;
@@ -46,7 +48,14 @@ const ICONS = {
     book: '<path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M7 4v16M10 8h5M10 12h5"/>',
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
     download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
-    close: '<path d="M6 6l12 12M18 6 6 18"/>'
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    shield: '<path d="M12 3 4 6v6c0 5 3.5 8.5 8 9 4.5-.5 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12 20 3M16 7l3 3M14 9l2 2"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+    layers: '<polygon points="12 3 2 8 12 13 22 8 12 3"/><polyline points="2 13 12 18 22 13"/><polyline points="2 18 12 23 22 18"/>',
+    activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+    harddrive: '<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>'
 };
 
 const state = {
@@ -54,10 +63,14 @@ const state = {
     mailboxes: [],
     byKey: new Map(),
     history: new Map(),
+    retentionPolicies: [],
     scopes: [],
     collectionStatus: null,
+    backupStatus: null,
+    backupStatusError: null,
     themes: [],
     meta: { collectorUtc: null, recordUtc: null, historyUtc: null },
+    showAllPrincipals: false,
     view: readViewFromUrl()
 };
 
@@ -141,17 +154,47 @@ function avatarColor(seed) {
     return `hsl(${hash % 360} 62% 52%)`;
 }
 
-function statusOf(m) {
+function statusOf(m, warnThreshold = WARNING_THRESHOLD, critThreshold = CRITICAL_THRESHOLD) {
     if (m.quotaGB === null || m.quotaGB <= 0) return "unlimited";
     const usage = m.usagePercent ?? 0;
     if (usage >= 100) return "over";
-    if (usage >= CRITICAL_THRESHOLD) return "critical";
-    if (usage >= WARNING_THRESHOLD) return "warning";
+    if (usage >= critThreshold) return "critical";
+    if (usage >= warnThreshold) return "warning";
     return "healthy";
 }
 
 function statusChip(status) {
     return `<span class="chip status-${status}">${escapeHtml(STATUS[status].label)}</span>`;
+}
+
+function statusBadge(value, label = null) {
+    const labels = {
+        OverQuota: "Over quota",
+        over: "Over quota",
+        FullAccess: "Full Access",
+        SendAs: "Send As",
+        SendOnBehalf: "Send on Behalf",
+        ReadPermission: "Read",
+        healthy: "Healthy",
+        warning: "Warning",
+        critical: "Critical",
+        unlimited: "Unlimited"
+    };
+    const classes = {
+        Healthy: "badge-ok", healthy: "badge-ok", Fresh: "badge-ok", Succeeded: "badge-ok",
+        OK: "badge-ok", Compliant: "badge-ok", Valid: "badge-ok", ok: "badge-ok",
+        Warning: "badge-warn", warning: "badge-warn", Stale: "badge-warn", Partial: "badge-warn",
+        SendAs: "badge-warn", Unassigned: "badge-warn", warn: "badge-warn",
+        Critical: "badge-crit", critical: "badge-crit", Failed: "badge-crit", FAILED: "badge-crit",
+        Gap: "badge-crit", FullAccess: "badge-crit", Invalid: "badge-crit", crit: "badge-crit",
+        OverQuota: "badge-over", over: "badge-over",
+        Unlimited: "badge-unl", unlimited: "badge-unl", SendOnBehalf: "badge-unl", unl: "badge-unl",
+        Running: "badge-info", info: "badge-info", ReadPermission: "badge-info", Enabled: "badge-info",
+        MicrosoftGraph: "badge-info", ExchangeOnlinePowerShell: "badge-info"
+    };
+    const text = label ?? labels[value] ?? String(value || "");
+    const cls = classes[value] || "";
+    return `<span class="badge${cls ? ` ${cls}` : ""}">${escapeHtml(text)}</span>`;
 }
 
 function showToast(message) {
@@ -174,15 +217,25 @@ function readViewFromUrl() {
     const params = new URL(window.location.href).searchParams;
     const page = Math.max(1, parseInt(params.get("page") || "1", 10) || 1);
     const size = parseInt(params.get("size") || "25", 10);
+    const warn = parseInt(params.get("warn") || String(WARNING_THRESHOLD), 10);
+    const crit = parseInt(params.get("crit") || String(CRITICAL_THRESHOLD), 10);
+    const safeWarn = Number.isFinite(warn) ? Math.min(95, Math.max(50, warn)) : WARNING_THRESHOLD;
+    const safeCrit = Number.isFinite(crit) ? Math.min(99, Math.max(safeWarn + 1, crit)) : Math.max(safeWarn + 1, CRITICAL_THRESHOLD);
+    const principal = params.get("principal") || "";
     return {
-        scope: params.get("scope") || "",
-        q: params.get("q") || "",
+        scope: PINNED_SCOPE || params.get("scope") || "",
+        q: params.get("q") || principal || "",
         sort: params.get("sort") || "usage",
         dir: params.get("dir") === "asc" ? "asc" : "desc",
         status: params.get("status") || "",
         page,
         size: PAGE_SIZES.includes(size) ? size : 25,
-        mailbox: params.get("mailbox") || ""
+        mailbox: params.get("mailbox") || "",
+        permView: params.get("view") === "table" ? "table" : "map",
+        permKind: params.get("kind") || "all",
+        sharedOnly: params.get("shared") === "1",
+        warn: safeWarn,
+        crit: safeCrit
     };
 }
 
@@ -190,9 +243,38 @@ function buildUrl(overrides = {}, path = null) {
     const view = { ...state.view, ...overrides };
     const url = new URL(path || window.location.pathname, window.location.href);
     url.search = "";
-    const defaults = { scope: state.scopes[0]?.id || "", q: "", sort: "usage", dir: "desc", status: "", page: 1, size: 25, mailbox: "" };
-    for (const key of ["scope", "q", "status", "sort", "dir", "page", "size", "mailbox"]) {
-        const value = view[key];
+    const defaults = {
+        scope: PINNED_SCOPE || state.scopes[0]?.id || "",
+        q: "",
+        sort: "usage",
+        dir: "desc",
+        status: "",
+        page: 1,
+        size: 25,
+        mailbox: "",
+        view: "map",
+        kind: "all",
+        shared: "",
+        warn: WARNING_THRESHOLD,
+        crit: CRITICAL_THRESHOLD
+    };
+    const serialized = {
+        scope: PINNED_SCOPE ? "" : view.scope,
+        q: view.q,
+        status: view.status,
+        sort: view.sort,
+        dir: view.dir,
+        page: view.page,
+        size: view.size,
+        mailbox: view.mailbox,
+        view: view.permView,
+        kind: view.permKind,
+        shared: view.sharedOnly ? "1" : "",
+        warn: view.warn,
+        crit: view.crit
+    };
+    for (const key of ["scope", "q", "status", "sort", "dir", "page", "size", "mailbox", "view", "kind", "shared", "warn", "crit"]) {
+        const value = serialized[key];
         if (value !== "" && value !== null && value !== undefined && String(value) !== String(defaults[key])) {
             url.searchParams.set(key, String(value));
         }
@@ -202,12 +284,16 @@ function buildUrl(overrides = {}, path = null) {
 }
 
 function pageUrl(page) {
-    return `${page === "mailbox" ? PAGE_ROOT : ""}${page}.html`;
+    return page === "mailbox" ? `${PAGE_ROOT}mailbox.html` : `${DATA_ROOT}${page}.html`;
 }
 
 function setView(changes, { resetPage = false } = {}) {
     state.view = { ...state.view, ...changes };
-    if (resetPage) state.view.page = 1;
+    if (PINNED_SCOPE) state.view.scope = PINNED_SCOPE;
+    if (resetPage) {
+        state.view.page = 1;
+        state.showAllPrincipals = false;
+    }
     window.history.replaceState(null, "", buildUrl());
     render();
 }
@@ -245,6 +331,7 @@ function normaliseMailbox(raw) {
     const m = {
         guid: String(pick(raw, "ExchangeGuid", "exchangeGuid") || ""),
         smtp: String(pick(raw, "PrimarySmtpAddress", "primarySmtpAddress") || ""),
+        alias: String(pick(raw, "Alias", "alias") || ""),
         name: String(pick(raw, "DisplayName", "displayName") || ""),
         totalGB,
         quotaGB,
@@ -260,8 +347,13 @@ function normaliseMailbox(raw) {
         hasLicense: pick(licensing, "HasLicense", "hasLicense"),
         licenseRequired: pick(licensing, "LicenseRequired", "licenseRequired"),
         licenseType: pick(licensing, "LicenseType", "licenseType") || "",
+        licenseReason: String(pick(licensing, "LicenseRequirementReason", "licenseRequirementReason") || ""),
         retentionPolicy: retention ? (pick(retention, "RetentionPolicy", "retentionPolicy") || "") : null,
         litigationHold: retention ? pick(retention, "LitigationHoldEnabled", "litigationHoldEnabled") : null,
+        retentionHold: retention ? pick(retention, "RetentionHoldEnabled", "retentionHoldEnabled") : null,
+        singleItemRecovery: retention ? pick(retention, "SingleItemRecoveryEnabled", "singleItemRecoveryEnabled") : null,
+        retainDeletedItemsFor: retention ? (pick(retention, "RetainDeletedItemsFor", "retainDeletedItemsFor") || "") : "",
+        inPlaceHolds: retention ? [].concat(pick(retention, "InPlaceHolds", "inPlaceHolds") || []).filter(Boolean) : [],
         permissions,
         dataAvailability: availability || null,
         unavailableFields
@@ -305,6 +397,7 @@ async function loadData() {
     state.mailboxes = [].concat(pick(data, "Mailboxes", "mailboxes") || []).map(normaliseMailbox).filter(m => m.key);
     state.byKey = new Map(state.mailboxes.map(m => [m.key, m]));
     state.history = indexHistory(history);
+    state.retentionPolicies = [].concat(pick(data, "RetentionPolicies", "retentionPolicies") || []).filter(p => p && typeof p === "object");
     state.scopes = Array.isArray(scopes?.scopes) && scopes.scopes.length
         ? scopes.scopes.filter(s => s && s.id)
         : [{ id: "all", name: "All Mailboxes", rules: {} }];
@@ -317,7 +410,11 @@ async function loadData() {
     };
 
     const defaultScope = scopes?.defaultScope && state.scopes.some(s => s.id === scopes.defaultScope) ? scopes.defaultScope : state.scopes[0].id;
-    if (!state.scopes.some(s => s.id === state.view.scope)) state.view.scope = defaultScope;
+    if (PINNED_SCOPE && state.scopes.some(s => s.id === PINNED_SCOPE)) {
+        state.view.scope = PINNED_SCOPE;
+    } else if (!state.scopes.some(s => s.id === state.view.scope)) {
+        state.view.scope = defaultScope;
+    }
     applyAppearance();
 }
 
@@ -337,6 +434,16 @@ function matchesPattern(value, pattern) {
 
 function anyPattern(value, patterns) {
     return Array.isArray(patterns) && patterns.some(p => matchesPattern(value, p));
+}
+
+function matchesSearchText(value, query) {
+    const raw = String(query || "").trim();
+    if (!raw) return true;
+    if (!value) return false;
+    if (raw.includes("*") || raw.includes("?") || raw.toLowerCase().startsWith("re:")) {
+        return matchesPattern(String(value), raw);
+    }
+    return String(value).toLowerCase().includes(raw.toLowerCase());
 }
 
 function inScope(m, scope) {
@@ -363,9 +470,9 @@ function scopedMailboxes() {
 }
 
 function filteredMailboxes() {
-    const q = state.view.q.trim().toLowerCase();
+    const q = state.view.q.trim();
     return scopedMailboxes().filter(m =>
-        (!q || m.name.toLowerCase().includes(q) || m.smtp.toLowerCase().includes(q) || m.guid.toLowerCase() === q) &&
+        (!q || matchesSearchText(m.name, q) || matchesSearchText(m.smtp, q) || matchesSearchText(m.alias, q) || m.guid.toLowerCase() === q.toLowerCase()) &&
         (!state.view.status || m.status === state.view.status)
     );
 }
@@ -710,11 +817,28 @@ function renderReadiness(host, mailboxes) {
 
 function renderScopeSelect() {
     const select = document.getElementById("scopeSelect");
-    if (!select) return;
-    select.innerHTML = state.scopes.map(s => `<option value="${escapeHtml(s.id)}" title="${escapeHtml(s.description || "")}">${escapeHtml(s.name || s.id)}</option>`).join("");
-    select.value = state.view.scope;
+    const current = activeScope();
+    if (select) {
+        if (PINNED_SCOPE) {
+            select.hidden = true;
+        } else {
+            select.hidden = false;
+            select.innerHTML = state.scopes.map(s => `<option value="${escapeHtml(s.id)}" title="${escapeHtml(s.description || "")}">${escapeHtml(s.name || s.id)}</option>`).join("");
+            select.value = state.view.scope;
+        }
+    }
     const sidebarScope = document.getElementById("sidebarScope");
-    if (sidebarScope) sidebarScope.textContent = activeScope()?.name || state.view.scope || "All mailboxes";
+    if (sidebarScope) sidebarScope.textContent = current?.name || state.view.scope || "All mailboxes";
+    const scopeBanner = document.getElementById("scopeIntroBanner");
+    if (scopeBanner && current) {
+        scopeBanner.innerHTML = `
+            <div>
+                <span class="eyebrow">${PINNED_SCOPE ? "Pinned mailbox scope" : "Active mailbox scope"}</span>
+                <h2>${escapeHtml(current.name || current.id)}</h2>
+                <p>${escapeHtml(current.description || "Filtered view over the collected Exchange Online mailbox dataset.")}</p>
+            </div>
+            <span class="report-count">${fmtNumber(scopedMailboxes().length)} mailboxes</span>`;
+    }
 }
 
 function luminance(hex) {
@@ -993,7 +1117,7 @@ function wireChrome() {
         if (e.target.closest("[data-close-share]")) document.getElementById("shareDialog")?.close();
     });
 
-    // Carry scope between pages; the overview drops the mailbox and the classic pages only understand scope/mailbox.
+    // Carry scope between pages without leaking page-specific filters.
     document.querySelectorAll("[data-nav]").forEach(link => {
         link.addEventListener("click", () => {
             let target = link.getAttribute("href").split("?")[0];
@@ -1005,11 +1129,29 @@ function wireChrome() {
                 if (state.view.scope) url.searchParams.set("scope", state.view.scope);
                 if (state.view.mailbox) url.searchParams.set("mailbox", state.view.mailbox);
                 link.href = url.href;
-            } else {
-                link.href = buildUrl({ page: 1, mailbox: link.dataset.nav === "overview" ? "" : state.view.mailbox }, target).href;
+                return;
             }
+            if (["settings", "setup", "validate", "backups"].includes(link.dataset.nav)) {
+                link.href = new URL(target, window.location.href).href;
+                return;
+            }
+            const keepMailbox = ["mailbox", "history"].includes(link.dataset.nav);
+            link.href = buildUrl({
+                page: 1,
+                q: "",
+                status: "",
+                sort: "usage",
+                dir: "desc",
+                permView: "map",
+                permKind: "all",
+                sharedOnly: false,
+                warn: WARNING_THRESHOLD,
+                crit: CRITICAL_THRESHOLD,
+                mailbox: keepMailbox ? state.view.mailbox : ""
+            }, target).href;
         });
     });
+    window.dashboardDownloadText = downloadText;
     window.dashboardRenderReports = renderReports;
     window.dashboardRenderSettings = renderSettings;
     wireReportsAndSettings();
@@ -1269,13 +1411,1012 @@ function renderMailbox() {
         </section>
 
         <section class="card">
-            <div class="card-head"><div><h2>Delegates</h2><p>${m.permissions === null ? "Permission data unavailable" : `${fmtNumber(m.permissions.length)} explicit permission${m.permissions.length === 1 ? "" : "s"}`}</p></div></div>
-            ${m.permissions === null ? `<div class="empty">Permission data is unavailable from the collector for this mailbox.</div>` : m.permissions.length ? `<div class="table-wrap"><table><thead><tr><th>Delegate</th><th>Access rights</th><th>Inherited</th></tr></thead><tbody>
-                ${m.permissions.map(p => `<tr style="cursor:default"><td>${escapeHtml(pick(p, "User", "user") || "—")}</td>
-                    <td>${[].concat(pick(p, "AccessRights", "accessRights") || []).map(r => `<span class="chip chip-plain" style="margin:2px">${escapeHtml(r)}</span>`).join("")}</td>
-                    <td>${pick(p, "IsInherited", "isInherited") ? "Yes" : "No"}</td></tr>`).join("")}
-            </tbody></table></div>` : `<div class="empty">No explicit permissions.</div>`}
+            <div class="card-head">
+                <div>
+                    <h2>Mailbox delegates (${m.permissions === null ? "Unavailable" : fmtNumber(m.permissions.length)})</h2>
+                    <p>Full Access, Send As, and Send on Behalf permissions</p>
+                </div>
+                <a class="btn btn-sm" href="${escapeHtml(buildUrl({ q: m.smtp || m.name, mailbox: "", page: 1 }, `${DATA_ROOT}permissions.html`).href)}">Open in Access Map</a>
+            </div>
+            ${m.permissions === null ? `<div class="empty">Permission data is unavailable from the collector for this mailbox (not zero).</div>` : m.permissions.length ? `<div class="table-wrap"><table><thead><tr><th>Delegate</th><th>Kind</th><th>Access rights</th><th>Inherited</th><th>Deny</th></tr></thead><tbody>
+                ${m.permissions.map(p => {
+                    const user = String(pick(p, "User", "user", "Delegate") || "—");
+                    const kind = window.MailboxReporting ? window.MailboxReporting.classifyPermissionKind(p) : (pick(p, "PermissionType", "permissionType") || "Other");
+                    const rights = [].concat(pick(p, "AccessRights", "accessRights") || []).join(", ") || kind;
+                    const permHref = buildUrl({ q: user, mailbox: "", page: 1 }, `${DATA_ROOT}permissions.html`).href;
+                    return `<tr style="cursor:default">
+                        <td class="mono"><a href="${escapeHtml(permHref)}">${escapeHtml(user)}</a></td>
+                        <td>${statusBadge(kind)}</td>
+                        <td>${escapeHtml(rights)}</td>
+                        <td>${pick(p, "IsInherited", "isInherited") ? "Yes" : "No"}</td>
+                        <td>${pick(p, "Deny", "deny") ? "Yes" : "No"}</td>
+                    </tr>`;
+                }).join("")}
+            </tbody></table></div>` : `<div class="empty">No explicit non-inherited delegates recorded.</div>`}
         </section>`;
+}
+
+// ── Shared pager & export helper ─────────────────────────────
+
+function renderPagerHtml(total, page, size) {
+    const pages = Math.max(1, Math.ceil(total / size));
+    const safePage = Math.min(Math.max(1, page), pages);
+    const start = (safePage - 1) * size;
+    return {
+        page: safePage,
+        start,
+        html: `
+            <span>Showing ${total ? fmtNumber(start + 1) : 0}–${fmtNumber(Math.min(start + size, total))} of ${fmtNumber(total)}</span>
+            <label>Rows <select class="select" data-page-size style="height:34px">${PAGE_SIZES.map(s => `<option${s === size ? " selected" : ""}>${s}</option>`).join("")}</select></label>
+            <div class="pager-buttons">
+                <button type="button" class="btn" data-goto-page="${safePage - 1}"${safePage <= 1 ? " disabled" : ""}>Previous</button>
+                <span style="align-self:center;padding:0 6px">Page ${safePage} of ${pages}</span>
+                <button type="button" class="btn" data-goto-page="${safePage + 1}"${safePage >= pages ? " disabled" : ""}>Next</button>
+            </div>`
+    };
+}
+
+function exportCustomTable(slug, title, headers, rows, format = "csv") {
+    const suffix = new Date().toISOString().slice(0, 10);
+    if (!window.dashboardDownloadText) return;
+    if (format === "json") {
+        const objects = rows.map(values => Object.fromEntries(headers.map((h, i) => [h, values[i]])));
+        window.dashboardDownloadText(`${slug}-${suffix}.json`, JSON.stringify({ title, rows: objects }, null, 2), "application/json;charset=utf-8");
+    } else if (window.MailboxReporting) {
+        window.dashboardDownloadText(`${slug}-${suffix}.csv`, window.MailboxReporting.toCsv({ title, headers, rows }), "text/csv;charset=utf-8");
+    }
+    showToast(`${title} exported`);
+}
+
+// ── Permissions & Access Map page (Aspire interface) ─────────
+
+function getCurrentAccessMap() {
+    const scoped = scopedMailboxes();
+    if (!window.MailboxReporting?.buildAccessMap) {
+        return { principalCount: 0, delegationCount: 0, mailboxesWithDelegatesCount: 0, unavailableCount: 0, principals: [], rows: [] };
+    }
+    return window.MailboxReporting.buildAccessMap(scoped, {
+        query: state.view.q,
+        kind: state.view.permKind,
+        sharedOnly: state.view.sharedOnly,
+        mailboxKey: state.view.mailbox
+    });
+}
+
+function renderPermissions() {
+    const host = document.getElementById("permissionsContent");
+    if (!host) return;
+    const accessMap = getCurrentAccessMap();
+    const view = state.view.permView === "table" ? "table" : "map";
+    const activeKind = state.view.permKind || "all";
+    const mailboxHrefBase = pageUrl("mailbox");
+    const mailboxByKey = new Map();
+    state.mailboxes.forEach(m => {
+        if (m.smtp) mailboxByKey.set(m.smtp.toLowerCase(), m);
+        if (m.guid) mailboxByKey.set(m.guid.toLowerCase(), m);
+        if (m.alias) mailboxByKey.set(m.alias.toLowerCase(), m);
+    });
+
+    const unavailableBanner = accessMap.unavailableCount > 0
+        ? `<div class="collection-strip tone-warn" style="margin-bottom:16px;">
+                <span class="collection-icon">${icon("alert")}</span>
+                <div>
+                    <strong>Delegation data unavailable for ${fmtNumber(accessMap.unavailableCount)} mailbox${accessMap.unavailableCount === 1 ? "" : "es"}</strong>
+                    <span>Microsoft Graph-only collections do not expose Exchange Online delegation rights (unavailable is not zero).</span>
+                </div>
+           </div>`
+        : "";
+
+    const activeMailboxChip = state.view.mailbox
+        ? (() => {
+            const mb = state.byKey.get(state.view.mailbox.toLowerCase());
+            const label = mb ? mb.name : state.view.mailbox;
+            return `<button type="button" class="chip-btn active" data-perm-clear-mailbox>Mailbox: ${escapeHtml(label)} &times;</button>`;
+        })()
+        : "";
+
+    const kinds = [
+        { id: "all", label: "All Rights" },
+        { id: "FullAccess", label: "Full Access" },
+        { id: "SendAs", label: "Send As" },
+        { id: "SendOnBehalf", label: "Send on Behalf" },
+        { id: "Other", label: "Read / Other" }
+    ];
+
+    let bodyHtml = "";
+    if (view === "map") {
+        if (accessMap.principals.length === 0) {
+            bodyHtml = `<div class="empty">No matching mailbox delegations found for the current scope and filters.</div>`;
+        } else {
+            const limit = state.showAllPrincipals ? accessMap.principals.length : 40;
+            const visiblePrincipals = accessMap.principals.slice(0, limit);
+            const cardsHtml = visiblePrincipals.map(principal => {
+                const principalMailbox = mailboxByKey.get(principal.delegateUser.toLowerCase());
+                const principalOpenLink = principalMailbox
+                    ? `<a href="${escapeHtml(buildUrl({ mailbox: principalMailbox.guid || principalMailbox.smtp, q: "" }, mailboxHrefBase).href)}" class="muted" style="font-size:12px;">Open mailbox</a>`
+                    : "";
+                const countBadges = [
+                    principal.fullAccessCount > 0 ? statusBadge("FullAccess", `Full (${principal.fullAccessCount})`) : "",
+                    principal.sendAsCount > 0 ? statusBadge("SendAs", `SendAs (${principal.sendAsCount})`) : "",
+                    principal.sendOnBehalfCount > 0 ? statusBadge("SendOnBehalf", `Behalf (${principal.sendOnBehalfCount})`) : "",
+                    (principal.readCount + principal.otherCount) > 0 ? statusBadge("ReadPermission", `Other (${principal.readCount + principal.otherCount})`) : ""
+                ].filter(Boolean).join("");
+
+                const linksHtml = principal.mailboxes.map(link => {
+                    const targetHref = buildUrl({ mailbox: link.exchangeGuid || link.primarySmtpAddress, q: "" }, mailboxHrefBase).href;
+                    const isShared = /shared/i.test(link.type || "");
+                    const badgesHtml = link.permissionKinds.map(kind => statusBadge(kind)).join("");
+                    return `<div class="perm-link-row">
+                        <div class="perm-link-target">
+                            <a href="${escapeHtml(targetHref)}" title="${escapeHtml(link.primarySmtpAddress || link.exchangeGuid)}">${escapeHtml(link.displayName)}</a>
+                            ${isShared ? `<span class="badge">Shared</span>` : ""}
+                        </div>
+                        <div class="filter-row">${badgesHtml}</div>
+                    </div>`;
+                }).join("");
+
+                return `<article class="perm-principal-card">
+                    <div class="perm-principal-head">
+                        <div>
+                            <button type="button" class="perm-delegate-btn perm-principal-title" data-perm-filter-delegate="${escapeHtml(principal.delegateUser)}" title="Filter to this delegate">${escapeHtml(principal.delegateUser)}</button>
+                            <p class="perm-principal-sub">${fmtNumber(principal.mailboxCount)} mailbox${principal.mailboxCount === 1 ? "" : "es"}${principalOpenLink ? ` · ${principalOpenLink}` : ""}</p>
+                        </div>
+                        <div class="filter-row">${countBadges}</div>
+                    </div>
+                    <div class="perm-link-list">${linksHtml}</div>
+                </article>`;
+            }).join("");
+
+            const moreBtn = accessMap.principals.length > limit
+                ? `<div style="margin-top:16px;text-align:center;">
+                        <button type="button" class="btn" data-perm-show-all>Show all ${fmtNumber(accessMap.principals.length)} delegate principals (showing ${fmtNumber(limit)})</button>
+                   </div>`
+                : "";
+
+            bodyHtml = `<div class="grid grid-2">${cardsHtml}</div>${moreBtn}`;
+        }
+    } else {
+        if (accessMap.rows.length === 0) {
+            bodyHtml = `<div class="empty">No matching delegation rows found for the current scope and filters.</div>`;
+        } else {
+            const pager = renderPagerHtml(accessMap.rows.length, state.view.page, state.view.size);
+            state.view.page = pager.page;
+            const pageRows = accessMap.rows.slice(pager.start, pager.start + state.view.size);
+            bodyHtml = `
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Delegate Principal</th>
+                                <th>Target Mailbox</th>
+                                <th>Type</th>
+                                <th>Kind</th>
+                                <th>Access Rights</th>
+                                <th>Inherited</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${pageRows.map(p => {
+                                const targetHref = buildUrl({ mailbox: p.exchangeGuid || p.mailboxSmtpAddress, q: "" }, mailboxHrefBase).href;
+                                return `<tr style="cursor:default">
+                                    <td><button type="button" class="perm-delegate-btn" data-perm-filter-delegate="${escapeHtml(p.delegateUser)}" title="Filter to this delegate">${escapeHtml(p.delegateUser)}</button></td>
+                                    <td>
+                                        <a href="${escapeHtml(targetHref)}"><strong>${escapeHtml(p.mailboxDisplayName)}</strong></a>
+                                        <div class="muted mono">${escapeHtml(p.mailboxSmtpAddress || p.exchangeGuid)}</div>
+                                    </td>
+                                    <td>${escapeHtml(p.mailboxType.replace(/Mailbox$/, ""))}</td>
+                                    <td>${statusBadge(p.permissionKind)}</td>
+                                    <td>${escapeHtml(p.accessRights.join(", "))}</td>
+                                    <td>${p.isInherited ? "Yes" : "No"}</td>
+                                </tr>`;
+                            }).join("")}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pager">${pager.html}</div>`;
+        }
+    }
+
+    host.innerHTML = `
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Mailbox permissions &amp; delegation access map</h2>
+                    <p>Full Access, Send As, and Send on Behalf rights — search matches both mailboxes and delegate principals</p>
+                </div>
+                <div class="filter-row">
+                    <button type="button" class="chip-btn${view === "map" ? " active" : ""}" data-perm-view="map" aria-pressed="${view === "map"}">Access Map</button>
+                    <button type="button" class="chip-btn${view === "table" ? " active" : ""}" data-perm-view="table" aria-pressed="${view === "table"}">Delegation Table</button>
+                    <button type="button" class="btn btn-sm" data-perm-export="csv">Export CSV</button>
+                    <button type="button" class="btn btn-sm" data-perm-export="json">JSON</button>
+                </div>
+            </div>
+
+            <div class="perm-toolbar">
+                <div class="filter-row" role="group" aria-label="Filter by permission kind">
+                    ${kinds.map(k => `<button type="button" class="chip-btn${activeKind === k.id ? " active" : ""}" data-perm-kind="${k.id}" aria-pressed="${activeKind === k.id}">${escapeHtml(k.label)}</button>`).join("")}
+                </div>
+                <div class="filter-row">
+                    <button type="button" class="chip-btn${state.view.sharedOnly ? " active" : ""}" data-perm-shared-toggle aria-pressed="${state.view.sharedOnly}">Shared Mailboxes Only</button>
+                    ${activeMailboxChip}
+                    ${(state.view.q || activeKind !== "all" || state.view.sharedOnly || state.view.mailbox) ? `<button type="button" class="chip-btn" data-perm-reset>Reset Filters</button>` : ""}
+                </div>
+            </div>
+
+            ${unavailableBanner}
+
+            <div class="grid grid-3 perm-kpi-grid">
+                <div class="sub-card">
+                    <div class="kpi-label">Delegate Principals</div>
+                    <div class="kpi-value">${fmtNumber(accessMap.principalCount)}</div>
+                </div>
+                <div class="sub-card">
+                    <div class="kpi-label">Total Delegations</div>
+                    <div class="kpi-value">${fmtNumber(accessMap.delegationCount)}</div>
+                </div>
+                <div class="sub-card">
+                    <div class="kpi-label">Mailboxes with Delegates</div>
+                    <div class="kpi-value">${fmtNumber(accessMap.mailboxesWithDelegatesCount)}</div>
+                </div>
+            </div>
+
+            ${bodyHtml}
+        </section>`;
+}
+
+// ── Thresholds & Alerts page (Aspire interface) ──────────────
+
+function renderThresholds() {
+    const host = document.getElementById("thresholdsContent");
+    if (!host) return;
+    const warn = state.view.warn;
+    const crit = Math.max(warn + 1, state.view.crit);
+    const mailboxHrefBase = pageUrl("mailbox");
+    const rows = filteredMailboxes()
+        .map(m => ({ ...m, thresholdStatus: statusOf(m, warn, crit) }))
+        .filter(m => ["warning", "critical", "over"].includes(m.thresholdStatus))
+        .sort((a, b) => (b.usagePercent ?? 0) - (a.usagePercent ?? 0) || b.totalGB - a.totalGB);
+
+    const overCount = rows.filter(m => m.thresholdStatus === "over").length;
+    const critCount = rows.filter(m => m.thresholdStatus === "critical").length;
+    const warnCount = rows.filter(m => m.thresholdStatus === "warning").length;
+
+    const pager = renderPagerHtml(rows.length, state.view.page, state.view.size);
+    state.view.page = pager.page;
+    const pageRows = rows.slice(pager.start, pager.start + state.view.size);
+
+    host.innerHTML = `
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Threshold &amp; quota alert review</h2>
+                    <p>Interactive warning and critical threshold filter across the active mailbox scope</p>
+                </div>
+                <div class="threshold-sliders">
+                    <label class="slider-field">Warning %: <strong id="warnValue">${warn}%</strong>
+                        <input id="warnSlider" type="range" min="50" max="95" step="1" value="${warn}" aria-label="Warning threshold percent">
+                    </label>
+                    <label class="slider-field">Critical %: <strong id="critValue">${crit}%</strong>
+                        <input id="critSlider" type="range" min="70" max="99" step="1" value="${crit}" aria-label="Critical threshold percent">
+                    </label>
+                    <button type="button" class="btn btn-sm" data-thresholds-export="csv">Export CSV</button>
+                    <button type="button" class="btn btn-sm" data-thresholds-export="json">JSON</button>
+                </div>
+            </div>
+
+            <div class="grid grid-3" style="margin-bottom:18px;">
+                <div class="sub-card">
+                    <div class="kpi-label">Over Quota (&ge; 100%)</div>
+                    <div class="kpi-value" style="color:var(--over);">${fmtNumber(overCount)}</div>
+                </div>
+                <div class="sub-card">
+                    <div class="kpi-label">Critical (&ge; ${crit}%)</div>
+                    <div class="kpi-value" style="color:var(--crit);">${fmtNumber(critCount)}</div>
+                </div>
+                <div class="sub-card">
+                    <div class="kpi-label">Warning (&ge; ${warn}%)</div>
+                    <div class="kpi-value" style="color:var(--warn);">${fmtNumber(warnCount)}</div>
+                </div>
+            </div>
+
+            ${rows.length === 0
+                ? `<div class="empty">No mailboxes at or above ${warn}% quota usage in the current view.</div>`
+                : `<div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Mailbox</th>
+                                    <th>Type</th>
+                                    <th class="num">Primary GB</th>
+                                    <th class="num">Quota GB</th>
+                                    <th>Usage %</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${pageRows.map(m => {
+                                    const href = buildUrl({ mailbox: m.guid || m.smtp, q: "" }, mailboxHrefBase).href;
+                                    const tone = STATUS[m.thresholdStatus].color;
+                                    return `<tr data-href="${escapeHtml(href)}">
+                                        <td>
+                                            <a href="${escapeHtml(href)}"><strong>${escapeHtml(m.name)}</strong></a>
+                                            <div class="muted mono">${escapeHtml(m.smtp)}</div>
+                                        </td>
+                                        <td>${escapeHtml(m.type.replace(/Mailbox$/, ""))}</td>
+                                        <td class="num mono">${escapeHtml(fmtGB(m.totalGB))}</td>
+                                        <td class="num mono">${m.quotaGB ? escapeHtml(fmtGB(m.quotaGB)) : "Unlimited"}</td>
+                                        <td><div class="usage-cell" style="--tone:${tone}"><div class="usage-track"><div class="usage-fill" style="width:${Math.min(100, m.usagePercent ?? 0)}%"></div></div><span>${escapeHtml(fmtPct(m.usagePercent))}</span></div></td>
+                                        <td>${statusBadge(m.thresholdStatus)}</td>
+                                    </tr>`;
+                                }).join("")}
+                            </tbody>
+                        </table>
+                   </div>
+                   <div class="pager">${pager.html}</div>`}
+        </section>`;
+}
+
+// ── Licensing page (Aspire interface) ────────────────────────
+
+function renderLicensing() {
+    const host = document.getElementById("licensingContent");
+    if (!host) return;
+    const rows = filteredMailboxes().map(m => {
+        const compliance = m.licenseRequired === true && m.hasLicense === false
+            ? "Gap"
+            : (m.licenseRequired === false || m.hasLicense === true)
+                ? "Compliant"
+                : "Unknown";
+        return { ...m, compliance };
+    }).sort((a, b) => {
+        const rank = s => s === "Gap" ? 0 : s === "Unknown" ? 1 : 2;
+        return rank(a.compliance) - rank(b.compliance) || a.name.localeCompare(b.name);
+    });
+
+    const compliantCount = rows.filter(m => m.compliance === "Compliant").length;
+    const gapCount = rows.filter(m => m.compliance === "Gap").length;
+    const sharedCount = rows.filter(m => /shared/i.test(m.type)).length;
+    const licensedCount = rows.filter(m => m.hasLicense === true).length;
+    const unknownCount = rows.filter(m => m.compliance === "Unknown").length;
+
+    const breakdownBuckets = [
+        { label: "Compliant (Licensed users & unlicensed shared)", value: compliantCount, display: `${fmtNumber(compliantCount)}`, color: "var(--ok)" },
+        { label: "License Gaps (Required without SKU)", value: gapCount, display: `${fmtNumber(gapCount)}`, color: "var(--crit)" },
+        { label: "Shared Mailboxes", value: sharedCount, display: `${fmtNumber(sharedCount)}`, color: "var(--info)" },
+        { label: "Unknown / Unavailable", value: unknownCount, display: `${fmtNumber(unknownCount)}`, color: "var(--muted)" }
+    ];
+
+    const byType = new Map();
+    rows.forEach(m => {
+        const key = m.licenseType || (m.hasLicense === false ? "Unlicensed" : "Unknown");
+        byType.set(key, (byType.get(key) || 0) + 1);
+    });
+    const typeBuckets = [...byType.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([label, value]) => ({ label, value, display: `${fmtNumber(value)}` }));
+
+    const pager = renderPagerHtml(rows.length, state.view.page, state.view.size);
+    state.view.page = pager.page;
+    const pageRows = rows.slice(pager.start, pager.start + state.view.size);
+    const mailboxHrefBase = pageUrl("mailbox");
+
+    host.innerHTML = `
+        <section class="grid grid-kpi">
+            <article class="card kpi tone-ok">
+                <div class="kpi-top"><span class="kpi-label">Compliant</span><span class="kpi-icon">${icon("check")}</span></div>
+                <div class="kpi-value" style="color:var(--ok);">${fmtNumber(compliantCount)}</div>
+                <div class="kpi-sub">Licensed users or unlicensed shared mailboxes</div>
+            </article>
+            <article class="card kpi ${gapCount > 0 ? "tone-crit" : "tone-ok"}">
+                <div class="kpi-top"><span class="kpi-label">License Gaps</span><span class="kpi-icon">${icon("alert")}</span></div>
+                <div class="kpi-value" style="color:${gapCount > 0 ? "var(--crit)" : "var(--ok)"};">${fmtNumber(gapCount)}</div>
+                <div class="kpi-sub">License required without assigned SKU</div>
+            </article>
+            <article class="card kpi tone-info">
+                <div class="kpi-top"><span class="kpi-label">Shared Mailboxes</span><span class="kpi-icon">${icon("users")}</span></div>
+                <div class="kpi-value">${fmtNumber(sharedCount)}</div>
+                <div class="kpi-sub">${fmtNumber(licensedCount)} total licensed mailboxes</div>
+            </article>
+            <article class="card kpi">
+                <div class="kpi-top"><span class="kpi-label">Unknown</span><span class="kpi-icon">${icon("key")}</span></div>
+                <div class="kpi-value">${fmtNumber(unknownCount)}</div>
+                <div class="kpi-sub">Graph-only or pre-licensing history records</div>
+            </article>
+        </section>
+
+        <section class="grid grid-2">
+            <article class="card">
+                <div class="card-head">
+                    <div><h2>Licensing compliance breakdown</h2><p>Based on Exchange SKUAssigned (never inferred solely from quota size)</p></div>
+                </div>
+                ${hbarList(breakdownBuckets, { tone: true })}
+            </article>
+            <article class="card">
+                <div class="card-head">
+                    <div><h2>License SKU distribution</h2><p>Top assigned license plans in the current view</p></div>
+                </div>
+                ${hbarList(typeBuckets)}
+            </article>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Mailbox licensing inventory (${fmtNumber(rows.length)})</h2>
+                    <p>Sorted with licensing gaps first</p>
+                </div>
+                <div class="filter-row">
+                    <button type="button" class="btn btn-sm" data-export-report="licensing" data-report-format="csv">Export CSV</button>
+                    <button type="button" class="btn btn-sm" data-export-report="licensing" data-report-format="json">JSON</button>
+                </div>
+            </div>
+            ${rows.length === 0
+                ? `<div class="empty">No mailboxes match the current view.</div>`
+                : `<div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Mailbox</th>
+                                    <th>Type</th>
+                                    <th>Required</th>
+                                    <th>Assigned</th>
+                                    <th>License Type</th>
+                                    <th>Compliance</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${pageRows.map(m => {
+                                    const href = buildUrl({ mailbox: m.guid || m.smtp, q: "" }, mailboxHrefBase).href;
+                                    return `<tr data-href="${escapeHtml(href)}">
+                                        <td>
+                                            <a href="${escapeHtml(href)}"><strong>${escapeHtml(m.name)}</strong></a>
+                                            <div class="muted mono">${escapeHtml(m.smtp)}</div>
+                                        </td>
+                                        <td>${escapeHtml(m.type)}</td>
+                                        <td>${m.licenseRequired === true ? "Yes" : m.licenseRequired === false ? "No" : "Unknown"}</td>
+                                        <td>${m.hasLicense === true ? "Yes" : m.hasLicense === false ? "No" : "Unknown"}</td>
+                                        <td class="mono">${escapeHtml(m.licenseType || "—")}</td>
+                                        <td>${statusBadge(m.compliance)}</td>
+                                    </tr>`;
+                                }).join("")}
+                            </tbody>
+                        </table>
+                   </div>
+                   <div class="pager">${pager.html}</div>`}
+        </section>`;
+}
+
+// ── Retention & Holds page (Aspire interface) ────────────────
+
+function renderRetention() {
+    const host = document.getElementById("retentionContent");
+    if (!host) return;
+    const rows = filteredMailboxes().slice().sort((a, b) => {
+        const aMissing = !a.retentionPolicy ? 0 : 1;
+        const bMissing = !b.retentionPolicy ? 0 : 1;
+        return aMissing - bMissing || a.name.localeCompare(b.name);
+    });
+
+    const policyCounts = new Map();
+    rows.forEach(m => {
+        if (m.retentionPolicy) {
+            policyCounts.set(m.retentionPolicy, (policyCounts.get(m.retentionPolicy) || 0) + 1);
+        }
+    });
+
+    const catalogByName = new Map();
+    state.retentionPolicies.forEach(p => {
+        const name = String(pick(p, "Name", "name") || "").trim();
+        if (name) catalogByName.set(name.toLowerCase(), p);
+    });
+
+    const policies = [...policyCounts.entries()]
+        .map(([name, count]) => {
+            const cat = catalogByName.get(name.toLowerCase());
+            return {
+                name,
+                mailboxCount: count,
+                isDefault: pick(cat, "IsDefaultPolicy", "isDefaultPolicy"),
+                tagCount: pick(cat, "TagCount", "tagCount"),
+                comment: pick(cat, "Comment", "comment") || "Exchange Online retention policy"
+            };
+        })
+        .sort((a, b) => b.mailboxCount - a.mailboxCount || a.name.localeCompare(b.name));
+
+    const litHoldCount = rows.filter(m => m.litigationHold === true).length;
+    const singleItemCount = rows.filter(m => m.singleItemRecovery === true).length;
+    const retHoldCount = rows.filter(m => m.retentionHold === true).length;
+    const missingPolicyCount = rows.filter(m => m.retentionPolicy !== null && !m.retentionPolicy).length;
+    const unavailableCount = rows.filter(m => m.retentionPolicy === null).length;
+
+    const pager = renderPagerHtml(rows.length, state.view.page, state.view.size);
+    state.view.page = pager.page;
+    const pageRows = rows.slice(pager.start, pager.start + state.view.size);
+    const mailboxHrefBase = pageUrl("mailbox");
+
+    host.innerHTML = `
+        <section class="grid grid-kpi">
+            <article class="card kpi tone-info">
+                <div class="kpi-top"><span class="kpi-label">Policies in Use</span><span class="kpi-icon">${icon("lock")}</span></div>
+                <div class="kpi-value">${fmtNumber(policies.length)}</div>
+                <div class="kpi-sub">Distinct MRM retention policies</div>
+            </article>
+            <article class="card kpi tone-unl">
+                <div class="kpi-top"><span class="kpi-label">Litigation Hold</span><span class="kpi-icon">${icon("shield")}</span></div>
+                <div class="kpi-value">${fmtNumber(litHoldCount)}</div>
+                <div class="kpi-sub">Mailboxes on litigation hold</div>
+            </article>
+            <article class="card kpi tone-ok">
+                <div class="kpi-top"><span class="kpi-label">Single Item Recovery</span><span class="kpi-icon">${icon("archive")}</span></div>
+                <div class="kpi-value">${fmtNumber(singleItemCount)}</div>
+                <div class="kpi-sub">${fmtNumber(retHoldCount)} on retention hold</div>
+            </article>
+            <article class="card kpi ${missingPolicyCount > 0 ? "tone-warn" : "tone-ok"}">
+                <div class="kpi-top"><span class="kpi-label">No Retention Policy</span><span class="kpi-icon">${icon("alert")}</span></div>
+                <div class="kpi-value" style="color:${missingPolicyCount > 0 ? "var(--warn)" : "var(--ok)"};">${fmtNumber(missingPolicyCount)}</div>
+                <div class="kpi-sub">${unavailableCount > 0 ? `${fmtNumber(unavailableCount)} unavailable (Graph)` : "Mailboxes requiring policy assignment"}</div>
+            </article>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Retention policy catalog</h2>
+                    <p>MRM policies discovered across ${fmtNumber(rows.length)} mailbox${rows.length === 1 ? "" : "es"}</p>
+                </div>
+            </div>
+            ${policies.length === 0
+                ? `<div class="empty">No MRM retention policies recorded for the current view.</div>`
+                : `<div class="grid grid-2">
+                        ${policies.map(p => `<article class="policy-card">
+                            <div class="policy-card-head">
+                                <div>
+                                    <strong>${escapeHtml(p.name)}</strong>
+                                    <p>${escapeHtml(p.comment)}</p>
+                                </div>
+                                ${statusBadge("info", `${fmtNumber(p.mailboxCount)} mailbox${p.mailboxCount === 1 ? "" : "es"}`)}
+                            </div>
+                            <div class="policy-card-meta">Default: ${p.isDefault === true ? "Yes" : p.isDefault === false ? "No" : "Unknown"} · Tags: ${p.tagCount ?? "Unknown"}</div>
+                        </article>`).join("")}
+                   </div>`}
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Mailbox retention &amp; holds (${fmtNumber(rows.length)})</h2>
+                    <p>Sorted with unassigned retention policies first</p>
+                </div>
+                <div class="filter-row">
+                    <button type="button" class="btn btn-sm" data-export-report="retention" data-report-format="csv">Export CSV</button>
+                    <button type="button" class="btn btn-sm" data-export-report="retention" data-report-format="json">JSON</button>
+                </div>
+            </div>
+            ${rows.length === 0
+                ? `<div class="empty">No mailboxes match the current view.</div>`
+                : `<div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Mailbox</th>
+                                    <th>Retention Policy</th>
+                                    <th>Litigation Hold</th>
+                                    <th class="num">Primary GB</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${pageRows.map(m => {
+                                    const href = buildUrl({ mailbox: m.guid || m.smtp, q: "" }, mailboxHrefBase).href;
+                                    const policyCell = m.retentionPolicy === null
+                                        ? `<span class="muted">Unavailable</span>`
+                                        : m.retentionPolicy
+                                            ? escapeHtml(m.retentionPolicy)
+                                            : statusBadge("Unassigned");
+                                    const litCell = m.litigationHold === true
+                                        ? statusBadge("Enabled")
+                                        : m.litigationHold === false
+                                            ? `<span class="muted">Off</span>`
+                                            : `<span class="muted">Unavailable</span>`;
+                                    return `<tr data-href="${escapeHtml(href)}">
+                                        <td>
+                                            <a href="${escapeHtml(href)}"><strong>${escapeHtml(m.name)}</strong></a>
+                                            <div class="muted mono">${escapeHtml(m.smtp)}</div>
+                                        </td>
+                                        <td>${policyCell}</td>
+                                        <td>${litCell}</td>
+                                        <td class="num mono">${escapeHtml(fmtGB(m.totalGB))}</td>
+                                        <td>${statusBadge(m.status)}</td>
+                                    </tr>`;
+                                }).join("")}
+                            </tbody>
+                        </table>
+                   </div>
+                   <div class="pager">${pager.html}</div>`}
+        </section>`;
+}
+
+// ── History page ─────────────────────────────────────────────
+
+function renderHistory() {
+    const host = document.getElementById("historyContent");
+    if (!host) return;
+    const rows = filteredMailboxes();
+    const selectedKey = state.view.mailbox.toLowerCase();
+    const selected = selectedKey
+        ? (state.byKey.get(selectedKey) || state.mailboxes.find(x => x.smtp.toLowerCase() === selectedKey))
+        : null;
+    const mailboxHrefBase = pageUrl("mailbox");
+
+    let seriesPrimary = [];
+    let seriesArchive = [];
+    let seriesUsage = [];
+    let tableRows = [];
+
+    if (selected) {
+        const samples = state.history.get(selected.guid.toLowerCase()) || [];
+        seriesPrimary = samples.map(s => ({ t: s.t, v: s.gb }));
+        seriesArchive = samples.filter(s => s.archiveGB !== null).map(s => ({ t: s.t, v: s.archiveGB }));
+        seriesUsage = samples.filter(s => s.usage !== null).map(s => ({ t: s.t, v: s.usage }));
+        tableRows = samples.slice().reverse().map(s => ({
+            t: s.t,
+            primary: s.gb,
+            archive: s.archiveGB,
+            items: s.items,
+            usage: s.usage
+        }));
+    } else {
+        const keys = new Set(rows.map(m => m.guid.toLowerCase()));
+        const byDay = new Map();
+        for (const [guid, samples] of state.history) {
+            if (!keys.has(guid)) continue;
+            for (const s of samples) {
+                const day = Date.UTC(s.t.getUTCFullYear(), s.t.getUTCMonth(), s.t.getUTCDate());
+                const bucket = byDay.get(day) || { primary: 0, archive: 0, archiveKnown: false, items: 0, usageSum: 0, usageCount: 0, count: 0 };
+                bucket.primary += s.gb;
+                bucket.items += s.items;
+                bucket.count++;
+                if (s.archiveGB !== null) {
+                    bucket.archive += s.archiveGB;
+                    bucket.archiveKnown = true;
+                }
+                if (s.usage !== null) {
+                    bucket.usageSum += s.usage;
+                    bucket.usageCount++;
+                }
+                byDay.set(day, bucket);
+            }
+        }
+        const days = [...byDay.keys()].sort((a, b) => a - b);
+        seriesPrimary = days.map(d => ({ t: new Date(d), v: byDay.get(d).primary }));
+        seriesArchive = days.filter(d => byDay.get(d).archiveKnown).map(d => ({ t: new Date(d), v: byDay.get(d).archive }));
+        seriesUsage = days.filter(d => byDay.get(d).usageCount > 0).map(d => ({ t: new Date(d), v: byDay.get(d).usageSum / byDay.get(d).usageCount }));
+        tableRows = days.slice().reverse().map(d => {
+            const b = byDay.get(d);
+            return {
+                t: new Date(d),
+                primary: b.primary,
+                archive: b.archiveKnown ? b.archive : null,
+                items: b.items,
+                usage: b.usageCount > 0 ? b.usageSum / b.usageCount : null
+            };
+        });
+    }
+
+    const pager = renderPagerHtml(tableRows.length, state.view.page, state.view.size);
+    state.view.page = pager.page;
+    const pageRows = tableRows.slice(pager.start, pager.start + state.view.size);
+    const pickerMatches = rows.slice().sort((a, b) => b.totalGB - a.totalGB).slice(0, 6);
+
+    host.innerHTML = `
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>${selected ? `History: ${escapeHtml(selected.name)}` : `Scope storage history (${escapeHtml(activeScope()?.name || "All Mailboxes")})`}</h2>
+                    <p>${selected ? `${escapeHtml(selected.smtp)} · ${fmtNumber(tableRows.length)} recorded snapshots` : `Aggregated across ${fmtNumber(rows.length)} mailbox${rows.length === 1 ? "" : "es"} — select a mailbox below to inspect individual growth`}</p>
+                </div>
+                <div class="filter-row">
+                    ${selected ? `<a class="btn btn-sm" href="${escapeHtml(buildUrl({ mailbox: selected.guid || selected.smtp, q: "" }, mailboxHrefBase).href)}">Open Mailbox Detail</a>
+                                  <button type="button" class="btn btn-sm" data-history-clear>Show All Mailboxes</button>` : ""}
+                    <button type="button" class="btn btn-sm" data-history-export="csv">Export CSV</button>
+                    <button type="button" class="btn btn-sm" data-history-export="json">JSON</button>
+                </div>
+            </div>
+            ${!selected && pickerMatches.length ? `
+                <div class="filter-row" style="margin-top:4px;">
+                    <span class="muted" style="font-size:12px;">Quick focus:</span>
+                    ${pickerMatches.map(m => `<button type="button" class="chip-btn" data-history-select="${escapeHtml(m.guid || m.smtp)}">${escapeHtml(m.name)}</button>`).join("")}
+                </div>` : ""}
+        </section>
+
+        <section class="grid grid-2">
+            <article class="card">
+                <div class="card-head"><div><h2>Storage trend (GB)</h2><p>Primary and archive storage over time</p></div></div>
+                ${areaChart([
+                    { name: "Primary", color: "var(--primary)", points: seriesPrimary },
+                    ...(seriesArchive.length ? [{ name: "Archive", color: "var(--unl)", points: seriesArchive }] : [])
+                ], { label: "History storage trend" })}
+            </article>
+            <article class="card">
+                <div class="card-head"><div><h2>${selected ? "Quota usage trend (%)" : "Average quota usage (%)"}</h2><p>Percentage of allocated quota over time</p></div></div>
+                ${areaChart([
+                    { name: "Usage %", color: "var(--warn)", points: seriesUsage }
+                ], { yFormat: fmtPct, label: "History usage trend" })}
+            </article>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div><h2>Historical snapshots (${fmtNumber(tableRows.length)})</h2><p>Newest collection dates first</p></div>
+            </div>
+            ${tableRows.length === 0
+                ? `<div class="empty">No historical samples recorded in history.json for this selection.</div>`
+                : `<div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Snapshot Date</th>
+                                    <th class="num">Primary Storage</th>
+                                    <th class="num">Archive Storage</th>
+                                    <th class="num">Items</th>
+                                    <th class="num">${selected ? "Usage %" : "Avg Usage %"}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${pageRows.map(r => `<tr style="cursor:default">
+                                    <td class="mono">${escapeHtml(fmtDate(r.t, Boolean(selected)))}</td>
+                                    <td class="num mono">${escapeHtml(fmtGB(r.primary))}</td>
+                                    <td class="num mono">${r.archive === null ? '<span class="muted">Unavailable</span>' : escapeHtml(fmtGB(r.archive))}</td>
+                                    <td class="num mono">${escapeHtml(fmtNumber(r.items))}</td>
+                                    <td class="num mono">${r.usage === null ? "—" : escapeHtml(fmtPct(r.usage))}</td>
+                                </tr>`).join("")}
+                            </tbody>
+                        </table>
+                   </div>
+                   <div class="pager">${pager.html}</div>`}
+        </section>`;
+}
+
+// ── Backups page ─────────────────────────────────────────────
+
+async function renderBackups() {
+    const host = document.getElementById("backupsContent");
+    if (!host) return;
+    if (state.backupStatusError) {
+        host.innerHTML = `<div class="alert tone-crit">${icon("alert")}<div><strong>Backup manifest unavailable.</strong> ${escapeHtml(state.backupStatusError)}</div></div>`;
+        return;
+    }
+
+    const backups = Array.isArray(state.backupStatus?.Backups) ? state.backupStatus.Backups : [];
+    const generated = parseDate(state.backupStatus?.GeneratedUtc);
+
+    if (backups.length === 0) {
+        host.innerHTML = `
+            <section class="collection-strip tone-info">
+                <span class="collection-icon">${icon("harddrive")}</span>
+                <div>
+                    <strong>No validated backups recorded yet</strong>
+                    <span>Run <code>Collector/Backup-MailboxDashboard.ps1</code> to create SHA-256 verified backup copies in <code>Web/Backups</code>.</span>
+                </div>
+            </section>
+            <section class="card">
+                <div class="card-head"><div><h2>Validated backup copies</h2><p>Each listed file is verified against its recorded size and SHA-256 hash.</p></div></div>
+                <div class="empty">No backup sets are listed in <code>Backups/backup-status.json</code> yet.</div>
+            </section>`;
+        return;
+    }
+
+    host.innerHTML = `
+        <section class="collection-strip tone-ok">
+            <span class="collection-icon">${icon("check")}</span>
+            <div>
+                <strong>${fmtNumber(backups.length)} validated backup set${backups.length === 1 ? "" : "s"} recorded</strong>
+                <span>${generated ? `Manifest generated ${escapeHtml(fmtDate(generated, true))} · ` : ""}Verifying file sizes and SHA-256 hashes against the manifest.</span>
+            </div>
+        </section>
+        <section class="card">
+            <div class="card-head">
+                <div><h2>Validated backup copies</h2><p>A missing or mismatched copy is flagged invalid in real time.</p></div>
+            </div>
+            <div id="backupGrid" class="backup-grid">
+                ${backups.slice().reverse().map(backup => {
+                    const safeId = /^[A-Za-z0-9_-]+$/.test(String(backup.Id || "")) ? backup.Id : "";
+                    const files = Array.isArray(backup.Files) ? backup.Files : [];
+                    return `<article class="backup-card" data-manifest-status="${escapeHtml(backup.ValidationStatus || "")}">
+                        <div class="backup-card-head">
+                            <div>
+                                <h3>${escapeHtml(backup.Id || "Unknown backup")}</h3>
+                                <p>${escapeHtml(fmtDate(backup.CreatedUtc, true))}</p>
+                            </div>
+                            <span class="badge badge-info" data-backup-validity="${escapeHtml(safeId)}">Verifying…</span>
+                        </div>
+                        <div class="muted" style="font-size:12px;">Manifest status: <strong>${escapeHtml(backup.ValidationStatus || "Unknown")}</strong></div>
+                        <ul class="backup-file-list">
+                            ${files.map(file => {
+                                const safeName = ["history.json", "data.json"].includes(String(file.Name || "").toLowerCase()) ? file.Name : "";
+                                const download = safeId && safeName
+                                    ? `<a class="btn btn-sm" href="${escapeHtml(`${DATA_ROOT}Backups/${encodeURIComponent(safeId)}/${encodeURIComponent(safeName)}`)}" download>Download</a>`
+                                    : "";
+                                return `<li class="backup-file-row" data-backup-id="${escapeHtml(safeId)}" data-backup-name="${escapeHtml(safeName)}" data-file-status="${escapeHtml(file.ValidationStatus || "")}" data-expected-hash="${escapeHtml(file.SHA256 || "")}" data-expected-size="${Number(file.SizeBytes) || 0}">
+                                    <div>
+                                        <strong class="mono">${escapeHtml(safeName || "Unsupported file entry")}</strong>
+                                        <div class="muted backup-file-validation" style="font-size:11.5px;">Checking copy…</div>
+                                    </div>
+                                    ${download}
+                                </li>`;
+                            }).join("")}
+                        </ul>
+                    </article>`;
+                }).join("")}
+            </div>
+        </section>`;
+
+    await verifyModernBackupCopies();
+}
+
+async function verifyModernBackupCopies() {
+    const cards = [...document.querySelectorAll("#backupGrid .backup-card")];
+    for (const card of cards) {
+        const rows = [...card.querySelectorAll("li[data-backup-name]")];
+        const cardBadge = card.querySelector("[data-backup-validity]");
+        let allValid = rows.length > 0;
+        let anyUnavailable = false;
+        for (const row of rows) {
+            const backupId = row.dataset.backupId;
+            const fileName = row.dataset.backupName;
+            const fileStatus = row.dataset.fileStatus.toLowerCase();
+            const expectedHash = row.dataset.expectedHash.toLowerCase();
+            const expectedSize = Number(row.dataset.expectedSize);
+            const result = row.querySelector(".backup-file-validation");
+            if (!backupId || !fileName || fileStatus !== "valid" || !/^[a-f0-9]{64}$/.test(expectedHash) || !Number.isFinite(expectedSize)) {
+                result.textContent = "Invalid manifest entry";
+                result.style.color = "var(--crit)";
+                allValid = false;
+                continue;
+            }
+            if (!globalThis.crypto?.subtle?.digest) {
+                result.textContent = "Not verified — SHA-256 requires HTTPS or localhost";
+                result.style.color = "var(--warn)";
+                anyUnavailable = true;
+                continue;
+            }
+            try {
+                const response = await fetch(`${DATA_ROOT}Backups/${encodeURIComponent(backupId)}/${encodeURIComponent(fileName)}`, { cache: "no-store" });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const content = await response.arrayBuffer();
+                const hashBytes = await crypto.subtle.digest("SHA-256", content);
+                const actualHash = [...new Uint8Array(hashBytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+                const valid = content.byteLength === expectedSize && actualHash === expectedHash;
+                result.textContent = valid
+                    ? `Valid · ${fmtNumber(content.byteLength)} bytes · SHA-256 verified`
+                    : "Invalid · size or SHA-256 mismatch";
+                result.style.color = valid ? "var(--ok)" : "var(--crit)";
+                if (!valid) allValid = false;
+            } catch (error) {
+                result.textContent = `Unavailable · ${error.message}`;
+                result.style.color = "var(--crit)";
+                allValid = false;
+            }
+        }
+        if (cardBadge) {
+            if (!allValid) {
+                cardBadge.className = "badge badge-crit";
+                cardBadge.textContent = "Invalid";
+            } else if (anyUnavailable) {
+                cardBadge.className = "badge badge-warn";
+                cardBadge.textContent = "Unverified";
+            } else {
+                cardBadge.className = "badge badge-ok";
+                cardBadge.textContent = "Verified";
+            }
+        }
+    }
+}
+
+// ── Page-specific event delegation ───────────────────────────
+
+function wireInteractivePages() {
+    document.addEventListener("click", e => {
+        const permViewBtn = e.target.closest("[data-perm-view]");
+        if (permViewBtn) return setView({ permView: permViewBtn.dataset.permView }, { resetPage: true });
+
+        const permKindBtn = e.target.closest("[data-perm-kind]");
+        if (permKindBtn) return setView({ permKind: permKindBtn.dataset.permKind }, { resetPage: true });
+
+        if (e.target.closest("[data-perm-shared-toggle]")) {
+            return setView({ sharedOnly: !state.view.sharedOnly }, { resetPage: true });
+        }
+
+        if (e.target.closest("[data-perm-clear-mailbox]")) {
+            return setView({ mailbox: "" }, { resetPage: true });
+        }
+
+        if (e.target.closest("[data-perm-reset]")) {
+            const search = document.getElementById("searchInput");
+            if (search) search.value = "";
+            return setView({ q: "", permKind: "all", sharedOnly: false, mailbox: "" }, { resetPage: true });
+        }
+
+        const delegateFilter = e.target.closest("[data-perm-filter-delegate]");
+        if (delegateFilter) {
+            const value = delegateFilter.dataset.permFilterDelegate || "";
+            const search = document.getElementById("searchInput");
+            if (search) search.value = value;
+            return setView({ q: value }, { resetPage: true });
+        }
+
+        if (e.target.closest("[data-perm-show-all]")) {
+            state.showAllPrincipals = true;
+            renderPermissions();
+            return;
+        }
+
+        const permExport = e.target.closest("[data-perm-export]");
+        if (permExport) {
+            const map = getCurrentAccessMap();
+            exportCustomTable(
+                "mailbox-permissions",
+                "Mailbox Permissions & Delegations",
+                ["Delegate Principal", "Target Mailbox", "SMTP Address", "Mailbox Type", "Permission Kind", "Access Rights", "Inherited"],
+                map.rows.map(r => [r.delegateUser, r.mailboxDisplayName, r.mailboxSmtpAddress, r.mailboxType, r.permissionKind, r.accessRights.join("; "), r.isInherited]),
+                permExport.dataset.permExport
+            );
+            return;
+        }
+
+        const threshExport = e.target.closest("[data-thresholds-export]");
+        if (threshExport) {
+            const warn = state.view.warn;
+            const crit = Math.max(warn + 1, state.view.crit);
+            const rows = filteredMailboxes()
+                .map(m => ({ ...m, thresholdStatus: statusOf(m, warn, crit) }))
+                .filter(m => ["warning", "critical", "over"].includes(m.thresholdStatus))
+                .sort((a, b) => (b.usagePercent ?? 0) - (a.usagePercent ?? 0));
+            exportCustomTable(
+                "mailbox-thresholds",
+                `Threshold Alerts (>= ${warn}%)`,
+                ["Mailbox", "SMTP Address", "Type", "Primary GB", "Quota GB", "Usage %", "Status"],
+                rows.map(m => [m.name, m.smtp, m.type, m.totalGB, m.quotaGB ?? "", m.usagePercent ?? "", m.thresholdStatus]),
+                threshExport.dataset.thresholdsExport
+            );
+            return;
+        }
+
+        const histSelect = e.target.closest("[data-history-select]");
+        if (histSelect) return setView({ mailbox: histSelect.dataset.historySelect }, { resetPage: true });
+
+        if (e.target.closest("[data-history-clear]")) return setView({ mailbox: "" }, { resetPage: true });
+
+        const histExport = e.target.closest("[data-history-export]");
+        if (histExport) {
+            const selectedKey = state.view.mailbox.toLowerCase();
+            const selected = selectedKey ? state.byKey.get(selectedKey) : null;
+            const rows = selected
+                ? (state.history.get(selected.guid.toLowerCase()) || []).map(s => [s.t.toISOString(), s.gb, s.archiveGB ?? "", s.items, s.usage ?? ""])
+                : (() => {
+                    const trend = tenantTrend(filteredMailboxes());
+                    const archByTime = new Map(trend.archive.map(p => [p.t.getTime(), p.v]));
+                    return trend.primary.map(p => [p.t.toISOString(), p.v, archByTime.get(p.t.getTime()) ?? "", "", ""]);
+                })();
+            exportCustomTable(
+                "mailbox-history",
+                selected ? `History - ${selected.name}` : "Tenant Storage History",
+                ["Timestamp UTC", "Primary GB", "Archive GB", "Items", "Usage %"],
+                rows,
+                histExport.dataset.historyExport
+            );
+        }
+    });
+
+    document.addEventListener("input", e => {
+        if (e.target.id === "warnSlider" || e.target.id === "critSlider") {
+            let warn = parseInt(document.getElementById("warnSlider")?.value || String(WARNING_THRESHOLD), 10);
+            let crit = parseInt(document.getElementById("critSlider")?.value || String(CRITICAL_THRESHOLD), 10);
+            if (crit <= warn) crit = Math.min(99, warn + 1);
+            setView({ warn, crit }, { resetPage: true });
+        }
+    });
 }
 
 // ── Boot ─────────────────────────────────────────────────────
@@ -1284,23 +2425,85 @@ function render() {
     renderFreshness();
     renderScopeSelect();
     renderCollectionHealth();
-    if (document.body.dataset.page === "mailbox") renderMailbox();
-    else if (document.body.dataset.page === "reports") window.dashboardRenderReports();
-    else if (document.body.dataset.page === "settings") window.dashboardRenderSettings();
+    const page = document.body.dataset.page;
+    if (page === "mailbox") renderMailbox();
+    else if (page === "permissions" || page === "accessmap") renderPermissions();
+    else if (page === "thresholds") renderThresholds();
+    else if (page === "licensing") renderLicensing();
+    else if (page === "retention") renderRetention();
+    else if (page === "history") renderHistory();
+    else if (page === "backups") renderBackups();
+    else if (page === "reports") window.dashboardRenderReports();
+    else if (page === "settings") window.dashboardRenderSettings();
     else renderOverview();
     renderShareCard();
 }
 
 async function boot() {
+    const page = document.body.dataset.page;
     try {
-        if (document.body.dataset.page === "settings") {
-            state.themes = (await fetchJson(THEMES_URL, { optional: true }).catch(() => [])) || [];
+        if (page === "settings" || page === "installation" || page === "validate") {
+            const [themes, scopes, collectionStatus] = await Promise.all([
+                fetchJson(THEMES_URL, { optional: true }).catch(() => []),
+                fetchJson(SCOPES_URL, { optional: true }).catch(() => null),
+                fetchJson(COLLECTION_STATUS_URL, { optional: true }).catch(() => null)
+            ]);
+            state.themes = Array.isArray(themes) ? themes : [];
+            if (Array.isArray(scopes?.scopes) && scopes.scopes.length) {
+                state.scopes = scopes.scopes.filter(s => s && s.id);
+            }
+            state.collectionStatus = collectionStatus;
             applyAppearance();
-            window.dashboardRenderSettings();
-            const scope = document.getElementById("sidebarScope");
-            if (scope) scope.textContent = "Appearance settings";
-            const health = document.getElementById("sidebarCollectionState");
-            if (health) health.innerHTML = "<i></i>Browser preferences only";
+            if (page === "settings") {
+                window.dashboardRenderSettings();
+                const scopeList = document.getElementById("savedScopesList");
+                if (scopeList && state.scopes.length) {
+                    scopeList.innerHTML = state.scopes.map(s => `
+                        <a href="${escapeHtml(`scope.html?scope=${encodeURIComponent(s.id)}`)}">
+                            <span data-icon="layers">${icon("layers")}</span>
+                            <span><strong>${escapeHtml(s.name || s.id)}</strong><small>${escapeHtml(s.description || s.id)}</small></span>
+                        </a>`).join("");
+                }
+            }
+            const sidebarScope = document.getElementById("sidebarScope");
+            if (sidebarScope) {
+                sidebarScope.textContent = page === "settings" ? "Appearance settings" : page === "validate" ? "Payload validation" : "Setup walkthrough";
+            }
+            if (collectionStatus) {
+                renderCollectionHealth();
+            } else {
+                const health = document.getElementById("sidebarCollectionState");
+                if (health) health.innerHTML = `<i></i>${page === "settings" ? "Browser preferences only" : page === "validate" ? "Diagnostics ready" : "Documentation"}`;
+            }
+            return;
+        }
+        if (page === "backups") {
+            const [themes, collectionStatus, backupStatus] = await Promise.all([
+                fetchJson(THEMES_URL, { optional: true }).catch(() => []),
+                fetchJson(COLLECTION_STATUS_URL, { optional: true }).catch(() => null),
+                fetchJson(BACKUP_STATUS_URL, { optional: true }).catch(err => ({ __error: err.message }))
+            ]);
+            state.themes = Array.isArray(themes) ? themes : [];
+            state.collectionStatus = collectionStatus;
+            if (backupStatus && backupStatus.__error) {
+                state.backupStatusError = backupStatus.__error;
+                state.backupStatus = null;
+            } else {
+                state.backupStatusError = null;
+                state.backupStatus = backupStatus || { GeneratedUtc: null, Backups: [] };
+            }
+            applyAppearance();
+            renderCollectionHealth();
+            const sidebarScope = document.getElementById("sidebarScope");
+            if (sidebarScope) sidebarScope.textContent = "Validated backups";
+            const freshness = document.getElementById("freshness");
+            if (freshness) {
+                const gen = parseDate(state.backupStatus?.GeneratedUtc);
+                freshness.innerHTML = gen
+                    ? `Manifest updated <strong>${escapeHtml(fmtRelative(gen))}</strong> (${escapeHtml(fmtDate(gen, true))})`
+                    : "Backup integrity verification";
+            }
+            await renderBackups();
             return;
         }
         await loadData();
@@ -1308,6 +2511,12 @@ async function boot() {
         render();
     } catch (err) {
         const host = document.getElementById("mailboxContent") ||
+            document.getElementById("permissionsContent") ||
+            document.getElementById("thresholdsContent") ||
+            document.getElementById("licensingContent") ||
+            document.getElementById("retentionContent") ||
+            document.getElementById("historyContent") ||
+            document.getElementById("backupsContent") ||
             document.getElementById("content") ||
             document.getElementById("reportsContent") ||
             document.getElementById("settingsContent") ||
@@ -1319,6 +2528,9 @@ async function boot() {
 
 document.addEventListener("DOMContentLoaded", () => {
     wireChrome();
-    if (!["mailbox", "reports", "settings"].includes(document.body.dataset.page)) wireOverview();
+    wireInteractivePages();
+    if (!["mailbox", "reports", "settings", "installation", "validate", "backups"].includes(document.body.dataset.page)) {
+        wireOverview();
+    }
     boot();
 });

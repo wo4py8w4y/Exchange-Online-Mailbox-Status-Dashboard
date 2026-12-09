@@ -1,74 +1,159 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MailboxDashboard setup walkthrough</title>
-  <style>
-    :root { color-scheme: light; font-family: Segoe UI, sans-serif; line-height: 1.55; }
-    body { max-width: 900px; margin: 0 auto; padding: 2rem; color: #202124; }
-    h1, h2 { color: #123b5d; }
-    code, pre { font-family: Consolas, monospace; }
-    pre { overflow-x: auto; padding: 1rem; background: #f1f4f6; border-left: 4px solid #2f80a8; }
-    li { margin: .35rem 0; }
-  </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Setup walkthrough for the PowerShell Exchange Online Mailbox Status Dashboard.">
+    <title>Installation Guide · Exchange Control Center</title>
+    <script>
+        document.documentElement.dataset.theme = localStorage.getItem("modernDashboardTheme") ||
+            (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    </script>
+    <link rel="stylesheet" href="modern/modern.css">
 </head>
-<body>
-  <h1>MailboxDashboard setup walkthrough</h1>
-  <p>This guide follows the current collector pipeline. Older collector scripts are retained under <code>Collector/Legacy</code> for reference only.</p>
-  <h2>Prerequisites</h2>
-  <ul>
-    <li>Windows PowerShell 5.1 or PowerShell 7 (PowerShell 7 is recommended)</li>
-    <li>Exchange Online administrator access</li>
-    <li>Permission to create or update an Entra app registration when required</li>
-    <li><code>ExchangeOnlineManagement</code></li>
-  </ul>
-  <pre><code>Install-Module ExchangeOnlineManagement -Scope CurrentUser
+<body data-page="installation" data-data-root="" data-asset-root="modern/" data-page-root="">
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-mark" data-icon="logo"></span>
+            <div>
+                <div class="brand-name">Exchange Control Center</div>
+                <div class="brand-sub">Mailbox operations</div>
+            </div>
+        </div>
+        <nav class="nav" aria-label="Pages">
+            <span class="nav-label">Workspace</span>
+            <a href="index.html" data-nav="overview"><span data-icon="grid"></span>Overview</a>
+            <a href="mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="thresholds.html" data-nav="thresholds"><span data-icon="alert"></span>Thresholds &amp; alerts</a>
+            <a href="permissions.html" data-nav="permissions"><span data-icon="shield"></span>Permissions &amp; map</a>
+            <a href="licensing.html" data-nav="licensing"><span data-icon="key"></span>Licensing</a>
+            <a href="retentionpolicy.html" data-nav="retention"><span data-icon="lock"></span>Retention &amp; holds</a>
+            <a href="history.html" data-nav="history"><span data-icon="history"></span>History</a>
+            <span class="nav-label nav-label-spaced">Operations</span>
+            <a href="reports.html" data-nav="reports"><span data-icon="report"></span>Reports</a>
+            <a href="backups.html" data-nav="backups"><span data-icon="harddrive"></span>Backups</a>
+            <a href="scope.html" data-nav="scope"><span data-icon="layers"></span>Scoped report</a>
+            <a href="validate.html" data-nav="validate"><span data-icon="activity"></span>Validation</a>
+            <span class="nav-label nav-label-spaced">Configuration</span>
+            <a href="settings.html" data-nav="settings"><span data-icon="settings"></span>Appearance &amp; settings</a>
+            <a href="installation.html" data-nav="setup" aria-current="page"><span data-icon="book"></span>Installation guide</a>
+            <a href="classic.html" data-nav="classic"><span data-icon="classic"></span>Classic dashboard</a>
+        </nav>
+        <section class="sidebar-tenant" aria-label="Active workspace">
+            <span class="sidebar-tenant-label">Active workspace</span>
+            <strong id="sidebarScope">Setup walkthrough</strong>
+            <span id="sidebarCollectionState" class="connection-state"><i></i>Documentation</span>
+        </section>
+    </aside>
+
+    <div class="main">
+        <header class="topbar">
+            <div class="page-title">
+                <div class="eyebrow">Setup &amp; Onboarding</div>
+                <h1>MailboxDashboard setup walkthrough</h1>
+                <div class="freshness">Current PowerShell collector pipeline and local hosting guide.</div>
+            </div>
+            <button id="themeToggle" type="button" class="btn btn-icon"></button>
+            <a href="validate.html" data-nav="validate" class="btn"><span data-icon="activity"></span>Run validation</a>
+            <a href="index.html" data-nav="overview" class="btn btn-primary"><span data-icon="grid"></span>Overview</a>
+        </header>
+
+        <main id="content" class="content doc-grid">
+            <section class="report-intro card">
+                <div>
+                    <span class="eyebrow">Collector Pipeline</span>
+                    <h2>Configure, collect, validate, and host the dashboard</h2>
+                    <p>This guide follows the current collector pipeline. Older collector scripts are retained under <code>Collector/Legacy</code> for reference only.</p>
+                </div>
+                <span class="report-count">6 steps</span>
+            </section>
+
+            <section class="card doc-card">
+                <div class="card-head">
+                    <div><h2>Prerequisites</h2><p>Required PowerShell runtime, Exchange Online permissions, and modules</p></div>
+                </div>
+                <ul>
+                    <li>Windows PowerShell 5.1 or PowerShell 7 (PowerShell 7 is recommended)</li>
+                    <li>Exchange Online administrator access</li>
+                    <li>Permission to create or update an Entra app registration when required</li>
+                    <li><code>ExchangeOnlineManagement</code></li>
+                </ul>
+                <pre class="code-block"><code>Install-Module ExchangeOnlineManagement -Scope CurrentUser
 Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
 Install-Module graph.auth.lite -Scope CurrentUser
 Install-Module Microsoft.PowerShell.ThreadJob -Scope CurrentUser</code></pre>
-  <p>Only <code>ExchangeOnlineManagement</code> is required for sequential collection. ThreadJob is required only for <code>-Parallel</code>.</p>
-  <h2>1. Initialize</h2>
-  <pre><code>.\Collector\Initialize-MailboxDashboard.ps1</code></pre>
-  <p>The wizard creates or checks the configuration, folders, and <code>Mailboxes/mailboxes.csv</code>. Use <code>-Force</code> to replace an existing configuration.</p>
-  <pre><code>.\Collector\Initialize-MailboxDashboard.ps1 `
+                <p>Only <code>ExchangeOnlineManagement</code> is required for sequential collection. ThreadJob is required only for <code>-Parallel</code>.</p>
+            </section>
+
+            <section class="grid grid-2">
+                <article class="card doc-card">
+                    <div class="card-head"><div><h2>1. Initialize</h2><p>Create configuration, folders, and mailbox list</p></div></div>
+                    <pre class="code-block"><code>.\Collector\Initialize-MailboxDashboard.ps1</code></pre>
+                    <p>The wizard creates or checks the configuration, folders, and <code>Mailboxes/mailboxes.csv</code>. Use <code>-Force</code> to replace an existing configuration.</p>
+                    <pre class="code-block"><code>.\Collector\Initialize-MailboxDashboard.ps1 `
     -Organization contoso.onmicrosoft.com `
     -AppId 00000000-0000-0000-0000-000000000000 `
     -AuthenticationMode Certificate `
     -Unattended</code></pre>
-  <p>Replace the sample mailbox rows with the mailboxes to collect.</p>
-  <h2>2. Configure authentication</h2>
-  <p>Set <code>Organization</code>, <code>AppID</code>, and <code>Authentication.Mode</code> in <code>Collector/Config/dashboardConfig.json</code>. Certificate mode needs a client secret or certificate thumbprint; delegated mode needs <code>UserPrincipalName</code>.</p>
-  <pre><code>.\Collector\Register-EntraApp.ps1 `
+                    <p>Replace the sample mailbox rows with the mailboxes to collect.</p>
+                </article>
+
+                <article class="card doc-card">
+                    <div class="card-head"><div><h2>2. Configure authentication</h2><p>Entra ID app registration and authentication mode</p></div></div>
+                    <p>Set <code>Organization</code>, <code>AppID</code>, and <code>Authentication.Mode</code> in <code>Collector/Config/dashboardConfig.json</code>. Certificate mode needs a client secret or certificate thumbprint; delegated mode needs <code>UserPrincipalName</code>.</p>
+                    <pre class="code-block"><code>.\Collector\Register-EntraApp.ps1 `
     -ConfigPath .\Collector\Config\dashboardConfig.json</code></pre>
-  <p>Use Certificate or client-secret authentication for scheduled or parallel collection. Use Interactive or Delegated for manual runs. Auto displays the runtime menu.</p>
-  <h2>3. Test without Exchange Online</h2>
-  <pre><code>.\Collector\Invoke-MailboxDashboardCollection.ps1 -TestData</code></pre>
-  <p>This overwrites <code>Web/history.json</code> and <code>Web/data.json</code>. To create demo files without replacing live data, run <code>New-MailboxDashboardTestData.ps1</code> without <code>-Live</code>.</p>
-  <h2>4. Collect</h2>
-  <pre><code>.\Collector\Invoke-MailboxDashboardCollection.ps1</code></pre>
-  <p>The default is sequential. For app-only parallel collection:</p>
-  <pre><code>.\Collector\Invoke-MailboxDashboardCollection.ps1 -Parallel -ThrottleLimit 8</code></pre>
-  <p>Parallel workers write to <code>Collector/Temp/ThreadJobs</code> and require certificate or client-secret authentication.</p>
-  <h2>5. Validate and repair</h2>
-  <pre><code>.\Collector\Test-MailboxDashboardJSON.ps1
+                    <p>Use Certificate or client-secret authentication for scheduled or parallel collection. Use Interactive or Delegated for manual runs. Auto displays the runtime menu.</p>
+                </article>
+
+                <article class="card doc-card">
+                    <div class="card-head"><div><h2>3. Test without Exchange Online</h2><p>Generate synthetic data to verify all views</p></div></div>
+                    <pre class="code-block"><code>.\Collector\Invoke-MailboxDashboardCollection.ps1 -TestData</code></pre>
+                    <p>This overwrites <code>Web/history.json</code> and <code>Web/data.json</code>. To create demo files without replacing live data, run <code>New-MailboxDashboardTestData.ps1</code> without <code>-Live</code>.</p>
+                </article>
+
+                <article class="card doc-card">
+                    <div class="card-head"><div><h2>4. Collect</h2><p>Sequential or parallel app-only collection</p></div></div>
+                    <pre class="code-block"><code>.\Collector\Invoke-MailboxDashboardCollection.ps1</code></pre>
+                    <p>The default is sequential. For app-only parallel collection:</p>
+                    <pre class="code-block"><code>.\Collector\Invoke-MailboxDashboardCollection.ps1 -Parallel -ThrottleLimit 8</code></pre>
+                    <p>Parallel workers write to <code>Collector/Temp/ThreadJobs</code> and require certificate or client-secret authentication.</p>
+                </article>
+
+                <article class="card doc-card">
+                    <div class="card-head"><div><h2>5. Validate and repair</h2><p>Integrity checks, repair passes, and snapshot regeneration</p></div></div>
+                    <pre class="code-block"><code>.\Collector\Test-MailboxDashboardJSON.ps1
 .\Collector\Test-MailboxDashboardJSON.ps1 -Repair
 .\Collector\Test-MailboxDashboardJSON.ps1 -Repair -Cull
 .\Collector\Test-MailboxDashboardJSON.ps1 -Repair -RestoreSamplesFromData
 .\Collector\Test-MailboxDashboardJSON.ps1 -Strict
 .\Collector\Generate-MailboxSnapshot.ps1</code></pre>
-  <p>Use the snapshot command when history is correct but the overview data is stale.</p>
-    <p>Licensing status is collected from Exchange during a fresh collection. Older records without licensing metadata are shown as unknown until they are recollected.</p>
-  <h2>6. Browse locally</h2>
-  <pre><code>.\Web\HTTPServer.ps1 -RootPath .\Web -Prefix http://localhost:8888/</code></pre>
-  <p>Open <a href="http://localhost:8888/">http://localhost:8888/</a>.</p>
-  <h2>Troubleshooting</h2>
-  <ul>
-    <li>Check behind the terminal if interactive sign-in appears to hang.</li>
-    <li>For failed collections, inspect <code>Collector/Logs/failures.log</code> and <code>exports.log</code>.</li>
-    <li>For an empty dashboard, regenerate the snapshot and run the validator.</li>
-    <li>For 404s, confirm the server root is <code>Web</code> and the browser port matches <code>-Prefix</code>.</li>
-  </ul>
-  <p>See <a href="../Readme.md">Readme.md</a> for configuration, deployment, themes, scopes, and scheduling.</p>
+                    <p>Use the snapshot command when history is correct but the overview data is stale. Licensing status is collected from Exchange during a fresh collection; older records without licensing metadata are shown as unknown until they are recollected.</p>
+                </article>
+
+                <article class="card doc-card">
+                    <div class="card-head"><div><h2>6. Browse locally</h2><p>Serve the Web folder with HTTPServer.ps1</p></div></div>
+                    <pre class="code-block"><code>.\Web\HTTPServer.ps1 -RootPath .\Web -Prefix http://localhost:8888/</code></pre>
+                    <p>Open <a href="http://localhost:8888/">http://localhost:8888/</a> in your browser.</p>
+                </article>
+            </section>
+
+            <section class="card doc-card">
+                <div class="card-head"><div><h2>Troubleshooting</h2><p>Common operational checks and log locations</p></div></div>
+                <ul>
+                    <li>Check behind the terminal if interactive sign-in appears to hang.</li>
+                    <li>For failed collections, inspect <code>Collector/Logs/failures.log</code> and <code>exports.log</code>.</li>
+                    <li>For an empty dashboard, regenerate the snapshot and run the validator.</li>
+                    <li>For 404s, confirm the server root is <code>Web</code> and the browser port matches <code>-Prefix</code>.</li>
+                </ul>
+                <p>See <a href="../Readme.md">Readme.md</a> for configuration, deployment, themes, scopes, and scheduling.</p>
+            </section>
+        </main>
+    </div>
+</div>
+
+<script defer src="modern/reporting.js"></script>
+<script defer src="modern/modern.js"></script>
 </body>
 </html>

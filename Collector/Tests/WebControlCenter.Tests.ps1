@@ -89,6 +89,99 @@ try {
         Test-Path -LiteralPath (Join-Path $webRoot "installation.html") | Should Be $true
     }
 
+    It "builds Aspire-compatible permissions and access map aggregations with wildcard and shared filtering" {
+        $node = Get-Command node -ErrorAction Stop
+        $script = @"
+const reporting = require(process.argv[1]);
+const mailboxes = [
+  {
+    guid: '11111111-1111-4111-8111-111111111111',
+    name: 'Finance Shared',
+    smtp: 'finance@contoso.com',
+    alias: 'finance',
+    type: 'SharedMailbox',
+    permissions: [
+      { User: 'alice@contoso.com', PermissionType: 'FullAccess', AccessRights: ['FullAccess'], IsInherited: false },
+      { User: 'alice@contoso.com', PermissionType: 'SendAs', AccessRights: ['SendAs'], IsInherited: false },
+      { User: 'bob@contoso.com', AccessRights: ['SendOnBehalf'], IsInherited: false }
+    ]
+  },
+  {
+    guid: '22222222-2222-4222-8222-222222222222',
+    name: 'Executive User',
+    smtp: 'exec@contoso.com',
+    alias: 'exec',
+    type: 'UserMailbox',
+    permissions: [
+      { User: 'alice@contoso.com', AccessRights: ['FullAccess'], IsInherited: false }
+    ]
+  },
+  {
+    guid: '33333333-3333-4333-8333-333333333333',
+    name: 'Graph Mailbox',
+    smtp: 'graph@contoso.com',
+    alias: 'graph',
+    type: 'UserMailbox',
+    permissions: null
+  }
+];
+const full = reporting.buildAccessMap(mailboxes);
+const sharedOnly = reporting.buildAccessMap(mailboxes, { sharedOnly: true });
+const delegateWildcard = reporting.buildAccessMap(mailboxes, { query: 'bob@*' });
+const sendAsOnly = reporting.buildAccessMap(mailboxes, { kind: 'SendAs' });
+console.log(JSON.stringify({
+  principalCount: full.principalCount,
+  delegationCount: full.delegationCount,
+  mailboxesWithDelegatesCount: full.mailboxesWithDelegatesCount,
+  unavailableCount: full.unavailableCount,
+  topDelegate: full.principals[0].delegateUser,
+  topDelegateMailboxes: full.principals[0].mailboxCount,
+  topDelegateFull: full.principals[0].fullAccessCount,
+  topDelegateSendAs: full.principals[0].sendAsCount,
+  sharedDelegations: sharedOnly.delegationCount,
+  wildcardPrincipals: delegateWildcard.principalCount,
+  wildcardKind: delegateWildcard.rows[0].permissionKind,
+  sendAsDelegations: sendAsOnly.delegationCount
+}));
+"@
+        $raw = & $node.Source -e $script $reportingPath 2>&1
+        $LASTEXITCODE | Should Be 0
+        $result = (($raw | Out-String).Trim() | ConvertFrom-Json)
+
+        $result.principalCount | Should Be 2
+        $result.delegationCount | Should Be 4
+        $result.mailboxesWithDelegatesCount | Should Be 2
+        $result.unavailableCount | Should Be 1
+        $result.topDelegate | Should Be "alice@contoso.com"
+        $result.topDelegateMailboxes | Should Be 2
+        $result.topDelegateFull | Should Be 2
+        $result.topDelegateSendAs | Should Be 1
+        $result.sharedDelegations | Should Be 3
+        $result.wildcardPrincipals | Should Be 1
+        $result.wildcardKind | Should Be "SendOnBehalf"
+        $result.sendAsDelegations | Should Be 1
+    }
+
+    It "enforces a consistent Exchange Control Center shell and styling across every page" {
+        $pages = @(
+            "index.html", "mailbox.html", "thresholds.html", "permissions.html",
+            "accessmap.html", "licensing.html", "retentionpolicy.html", "history.html",
+            "reports.html", "backups.html", "scope.html", "validate.html",
+            "settings.html", "installation.html", "classic.html",
+            "modern\index.html", "modern\mailbox.html"
+        )
+        foreach ($page in $pages) {
+            $path = Join-Path $webRoot $page
+            Test-Path -LiteralPath $path | Should Be $true
+            $html = Get-Content -LiteralPath $path -Raw
+            $html | Should Match 'modern\.css'
+            $html | Should Match 'class="shell"'
+            $html | Should Match 'class="sidebar"'
+            $html | Should Match 'class="topbar"'
+            $html | Should Match 'Exchange Control Center'
+        }
+    }
+
     It "ships valid themes with the background and accent fields required by the UI" {
         $themes = Get-Content -LiteralPath (Join-Path $webRoot "modern\themes.json") -Raw | ConvertFrom-Json
         @($themes).Count | Should BeGreaterThan 7

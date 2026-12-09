@@ -1,582 +1,634 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="utf-8" />
-    <title>Dashboard Validation</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="stylesheet" href="styles.css" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Validate Exchange Online mailbox dashboard pages, JSON schema, themes, and calculations.">
+    <title>Validation · Exchange Control Center</title>
     <script>
-        const savedTheme = localStorage.getItem('dashboardTheme') || 'light';
-        document.documentElement.setAttribute('data-theme', savedTheme);
+        document.documentElement.dataset.theme = localStorage.getItem("modernDashboardTheme") ||
+            (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     </script>
+    <link rel="stylesheet" href="modern/modern.css">
 </head>
-<body data-page="validate">
-    <header class="app-header">
-        <div>
-            <h1>Dashboard Validation</h1>
-            <p id="runStatus">Press Run Checks to begin</p>
-        </div>
-        <div class="header-actions">
-            <button id="runBtn" class="btn-primary" onclick="runAllChecks()">▶ Run Checks</button>
-        </div>
-    </header>
-
-    <main>
-        <section id="dataAvailabilityStatus" class="data-availability-status" role="status" hidden></section>
-        <div id="valSummary" class="val-summary" hidden>
-            <div class="val-summary-item">
-                <span class="val-count val-count-pass" id="countPass">0</span>
-                <span>Passed</span>
+<body data-page="validate" data-data-root="" data-asset-root="modern/" data-page-root="">
+<div class="shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-mark" data-icon="logo"></span>
+            <div>
+                <div class="brand-name">Exchange Control Center</div>
+                <div class="brand-sub">Mailbox operations</div>
             </div>
-            <div class="val-summary-item">
-                <span class="val-count val-count-fail" id="countFail">0</span>
-                <span>Failed</span>
-            </div>
-            <div class="val-summary-item">
-                <span class="val-count val-count-warn" id="countWarn">0</span>
-                <span>Warnings</span>
-            </div>
-            <div class="val-summary-item" id="summaryTotal"></div>
         </div>
-
-        <section class="panel val-section">
-            <h2>Page availability</h2>
-            <div id="checksPages"></div>
+        <nav class="nav" aria-label="Pages">
+            <span class="nav-label">Workspace</span>
+            <a href="index.html" data-nav="overview"><span data-icon="grid"></span>Overview</a>
+            <a href="mailbox.html" data-nav="mailbox"><span data-icon="mailbox"></span>Mailbox</a>
+            <a href="thresholds.html" data-nav="thresholds"><span data-icon="alert"></span>Thresholds &amp; alerts</a>
+            <a href="permissions.html" data-nav="permissions"><span data-icon="shield"></span>Permissions &amp; map</a>
+            <a href="licensing.html" data-nav="licensing"><span data-icon="key"></span>Licensing</a>
+            <a href="retentionpolicy.html" data-nav="retention"><span data-icon="lock"></span>Retention &amp; holds</a>
+            <a href="history.html" data-nav="history"><span data-icon="history"></span>History</a>
+            <span class="nav-label nav-label-spaced">Operations</span>
+            <a href="reports.html" data-nav="reports"><span data-icon="report"></span>Reports</a>
+            <a href="backups.html" data-nav="backups"><span data-icon="harddrive"></span>Backups</a>
+            <a href="scope.html" data-nav="scope"><span data-icon="layers"></span>Scoped report</a>
+            <a href="validate.html" data-nav="validate" aria-current="page"><span data-icon="activity"></span>Validation</a>
+            <span class="nav-label nav-label-spaced">Configuration</span>
+            <a href="settings.html" data-nav="settings"><span data-icon="settings"></span>Appearance &amp; settings</a>
+            <a href="installation.html" data-nav="setup"><span data-icon="book"></span>Installation guide</a>
+            <a href="classic.html" data-nav="classic"><span data-icon="classic"></span>Classic dashboard</a>
+        </nav>
+        <section class="sidebar-tenant" aria-label="Active workspace">
+            <span class="sidebar-tenant-label">Active workspace</span>
+            <strong id="sidebarScope">Payload validation</strong>
+            <span id="sidebarCollectionState" class="connection-state"><i></i>Diagnostics ready</span>
         </section>
+    </aside>
 
-        <section class="panel val-section">
-            <h2>Data files</h2>
-            <div id="checksData"></div>
-        </section>
+    <div class="main">
+        <header class="topbar">
+            <div class="page-title">
+                <div class="eyebrow">Diagnostics &amp; Schema</div>
+                <h1>Dashboard validation</h1>
+                <div id="runStatus" class="freshness">Press Run Checks to begin</div>
+            </div>
+            <button id="themeToggle" type="button" class="btn btn-icon"></button>
+            <button id="runBtn" type="button" class="btn btn-primary" onclick="runAllChecks()"><span data-icon="check"></span>Run checks</button>
+        </header>
 
-        <section class="panel val-section">
-            <h2>JSON schema</h2>
-            <div id="checksSchema"></div>
-        </section>
+        <main id="content" class="content">
+            <section id="dataAvailabilityStatus" class="collection-strip tone-info" role="status" hidden></section>
 
-        <section class="panel val-section">
-            <h2>Theme files</h2>
-            <div id="checksThemes"></div>
-        </section>
+            <section id="valSummary" class="val-summary-grid" hidden>
+                <article class="card kpi tone-ok">
+                    <div class="kpi-label">Passed</div>
+                    <div class="kpi-value" style="color:var(--ok);" id="countPass">0</div>
+                </article>
+                <article class="card kpi tone-crit">
+                    <div class="kpi-label">Failed</div>
+                    <div class="kpi-value" style="color:var(--crit);" id="countFail">0</div>
+                </article>
+                <article class="card kpi tone-warn">
+                    <div class="kpi-label">Warnings</div>
+                    <div class="kpi-value" style="color:var(--warn);" id="countWarn">0</div>
+                </article>
+                <article class="card kpi tone-info">
+                    <div class="kpi-label">Total Checks</div>
+                    <div class="kpi-value" id="summaryTotal">0</div>
+                </article>
+            </section>
 
-        <section class="panel val-section">
-            <h2>Calculation checks</h2>
-            <div id="checksCalcs"></div>
-        </section>
+            <section class="grid grid-2">
+                <article class="card">
+                    <div class="card-head"><div><h2>Page availability</h2><p>HTML pages and shared runtime assets</p></div></div>
+                    <div id="checksPages" class="val-check-list"></div>
+                </article>
 
-        <section class="panel val-section">
-            <h2>Collector configuration</h2>
-            <div id="checksConfig"></div>
-        </section>
-    </main>
+                <article class="card">
+                    <div class="card-head"><div><h2>Data files &amp; scripts</h2><p>Snapshot payloads and syntax checks</p></div></div>
+                    <div id="checksData" class="val-check-list"></div>
+                </article>
+            </section>
 
-    <script>
-    "use strict";
+            <section class="grid grid-2">
+                <article class="card">
+                    <div class="card-head"><div><h2>JSON schema</h2><p>Structure and required properties against dashboard.schema.json</p></div></div>
+                    <div id="checksSchema" class="val-check-list"></div>
+                </article>
 
-    const PAGES = [
-        { name: "Dashboard (index.html)",   url: "index.html" },
-        { name: "Mailbox (mailbox.html)",    url: "mailbox.html" },
-        { name: "History (history.html)",    url: "history.html" },
-        { name: "Permissions (permissions.html)", url: "permissions.html" },
-        { name: "Thresholds (thresholds.html)",   url: "thresholds.html" },
-        { name: "Licensing (licensing.html)", url: "licensing.html" },
-        { name: "Retention Policy (retentionpolicy.html)", url: "retentionpolicy.html" },
-        { name: "Styles (styles.css)",       url: "styles.css" },
-        { name: "Dashboard JS (dashboard.js)", url: "dashboard.js" },
-    ];
+                <article class="card">
+                    <div class="card-head"><div><h2>Calculation checks</h2><p>Known-value and live dataset consistency checks</p></div></div>
+                    <div id="checksCalcs" class="val-check-list"></div>
+                </article>
+            </section>
 
-    const DATA_FILES = [
-        { name: "data.json",    url: "data.json" },
-        { name: "history.json", url: "history.json" },
-    ];
+            <section class="grid grid-2">
+                <article class="card">
+                    <div class="card-head"><div><h2>Theme files</h2><p>ECC themes.json and classic JSONC theme definitions</p></div></div>
+                    <div id="checksThemes" class="val-check-list"></div>
+                </article>
 
-    const SCHEMA_FILE = { name: "dashboard.schema.json", url: "dashboard.schema.json" };
+                <article class="card">
+                    <div class="card-head"><div><h2>Collector configuration</h2><p>Expected isolation of Collector/ files outside Web/</p></div></div>
+                    <div id="checksConfig" class="val-check-list"></div>
+                </article>
+            </section>
+        </main>
+    </div>
+</div>
 
-    const THEME_FILES = [
-        "theme/aurora-night.jsonc",
-        "theme/nerv.jsonc",
-        "theme/graphite-ocean.jsonc",
-        "theme/summit-light.jsonc",
-        "theme/dusk-rose.jsonc",
-    ];
+<script defer src="modern/reporting.js"></script>
+<script defer src="modern/modern.js"></script>
+<script>
+"use strict";
 
-    const CONFIG_URLS = [
-        { name: "dashboardConfig.json", url: "../Collector/Config/dashboardConfig.json" },
-    ];
+const PAGES = [
+    { name: "Overview (index.html)", url: "index.html" },
+    { name: "Mailbox (mailbox.html)", url: "mailbox.html" },
+    { name: "Thresholds (thresholds.html)", url: "thresholds.html" },
+    { name: "Permissions & Map (permissions.html)", url: "permissions.html" },
+    { name: "Access Map (accessmap.html)", url: "accessmap.html" },
+    { name: "Licensing (licensing.html)", url: "licensing.html" },
+    { name: "Retention Policy (retentionpolicy.html)", url: "retentionpolicy.html" },
+    { name: "History (history.html)", url: "history.html" },
+    { name: "Reports (reports.html)", url: "reports.html" },
+    { name: "Backups (backups.html)", url: "backups.html" },
+    { name: "Scoped Report (scope.html)", url: "scope.html" },
+    { name: "Settings (settings.html)", url: "settings.html" },
+    { name: "Installation Guide (installation.html)", url: "installation.html" },
+    { name: "Classic Dashboard (classic.html)", url: "classic.html" },
+    { name: "ECC Styles (modern/modern.css)", url: "modern/modern.css" },
+    { name: "ECC Runtime (modern/modern.js)", url: "modern/modern.js" },
+    { name: "ECC Reporting (modern/reporting.js)", url: "modern/reporting.js" },
+    { name: "Classic Styles (styles.css)", url: "styles.css" },
+    { name: "Classic Dashboard JS (dashboard.js)", url: "dashboard.js" }
+];
 
-    let results = [];
-    let dashboardSchema = null;
+const SCHEMA_FILE = { name: "dashboard.schema.json", url: "dashboard.schema.json" };
 
-    function getMailboxArray(json) {
-        return Array.isArray(json?.Mailboxes) ? json.Mailboxes :
-            (Array.isArray(json?.mailboxes) ? json.mailboxes : []);
-    }
+const THEME_FILES = [
+    "theme/aurora-night.jsonc",
+    "theme/nerv.jsonc",
+    "theme/graphite-ocean.jsonc",
+    "theme/summit-light.jsonc",
+    "theme/dusk-rose.jsonc"
+];
 
-    function getCurrentRecord(mailbox) {
-        return mailbox?.current ?? mailbox?.Current ?? mailbox ?? {};
-    }
+const CONFIG_URLS = [
+    { name: "dashboardConfig.json", url: "../Collector/Config/dashboardConfig.json" }
+];
 
-    function hasAnyProperty(record, propertyNames) {
-        return propertyNames.some(propertyName => record && record[propertyName] !== undefined && record[propertyName] !== null);
-    }
+let results = [];
+let dashboardSchema = null;
 
-    function addResult(sectionId, name, status, detail) {
-        results.push({ status });
-        const container = document.getElementById(sectionId);
-        if (!container) return;
+function getMailboxArray(json) {
+    return Array.isArray(json?.Mailboxes) ? json.Mailboxes :
+        (Array.isArray(json?.mailboxes) ? json.mailboxes : []);
+}
 
-        const icons = { pass: "✅", fail: "❌", warn: "⚠️", running: "⏳" };
-        const div = document.createElement("div");
-        div.className = `val-check ${status}`;
-        div.innerHTML = `
-            <span class="val-icon">${icons[status] || "?"}</span>
-            <div class="val-check-body">
-                <div class="val-name">${escHtml(name)}</div>
-                <div class="val-detail">${escHtml(String(detail || ""))}</div>
-            </div>`;
-        container.appendChild(div);
-    }
+function getCurrentRecord(mailbox) {
+    return mailbox?.current ?? mailbox?.Current ?? mailbox ?? {};
+}
 
-    function escHtml(t) {
-        return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-    }
+function hasAnyProperty(record, propertyNames) {
+    return propertyNames.some(propertyName => record && record[propertyName] !== undefined && record[propertyName] !== null);
+}
 
-    async function fetchCheck(sectionId, name, url) {
-        try {
-            const r = await fetch(url + "?v=" + Date.now(), { cache: "no-store" });
-            if (r.ok) {
-                const bytes = (r.headers.get("content-length") || "?");
-                addResult(sectionId, name, "pass", `HTTP ${r.status} — ${bytes !== "?" ? (Number(bytes)/1024).toFixed(1)+" KB" : "loaded"}`);
-                return r;
-            } else {
-                addResult(sectionId, name, "fail", `HTTP ${r.status} ${r.statusText}`);
-                return null;
-            }
-        } catch (e) {
-            addResult(sectionId, name, "fail", e.message);
+function addResult(sectionId, name, status, detail) {
+    results.push({ status });
+    const container = document.getElementById(sectionId);
+    if (!container) return;
+
+    const icons = { pass: "✅", fail: "❌", warn: "⚠️", running: "⏳" };
+    const div = document.createElement("div");
+    div.className = `val-check ${status}`;
+    div.innerHTML = `
+        <span class="val-icon">${icons[status] || "?"}</span>
+        <div class="val-check-body">
+            <div class="val-name">${escHtml(name)}</div>
+            <div class="val-detail">${escHtml(String(detail || ""))}</div>
+        </div>`;
+    container.appendChild(div);
+}
+
+function escHtml(t) {
+    return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+async function fetchCheck(sectionId, name, url) {
+    try {
+        const r = await fetch(url + "?v=" + Date.now(), { cache: "no-store" });
+        if (r.ok) {
+            const bytes = (r.headers.get("content-length") || "?");
+            addResult(sectionId, name, "pass", `HTTP ${r.status} — ${bytes !== "?" ? (Number(bytes) / 1024).toFixed(1) + " KB" : "loaded"}`);
+            return r;
+        } else {
+            addResult(sectionId, name, "fail", `HTTP ${r.status} ${r.statusText}`);
             return null;
         }
+    } catch (e) {
+        addResult(sectionId, name, "fail", e.message);
+        return null;
     }
+}
 
-    async function checkDataJson(url) {
-        const r = await fetchCheck("checksData", "data.json — HTTP", url);
-        if (!r) return;
-        try {
-            const json = await r.json();
-            const hasMailboxArray = Array.isArray(json?.Mailboxes) || Array.isArray(json?.mailboxes);
-            const mailboxes = getMailboxArray(json);
-            const graphMetadata = mailboxes.map(mailbox => mailbox.DataAvailability ?? mailbox.dataAvailability)
-                .filter(metadata => metadata?.Source === "MicrosoftGraph");
-            const sourceNotice = document.getElementById("dataAvailabilityStatus");
-            sourceNotice.hidden = graphMetadata.length === 0;
-            if (graphMetadata.length > 0) {
-                const dates = [...new Set(graphMetadata.map(metadata => metadata.ReportRefreshDate))].sort();
-                const fields = [...new Set(graphMetadata.flatMap(metadata => metadata.UnavailableFields || []))];
-                sourceNotice.textContent = `Graph usage report refresh: ${dates.join(", ")}. Reports are delayed, not live statistics. Unavailable fields (not zero): ${fields.join(", ")}.`;
-            }
-            const count = mailboxes.length;
-            if (!hasMailboxArray) {
-                addResult("checksSchema", "data.json — Mailboxes array", "fail", "Missing Mailboxes array");
-            } else {
-                addResult("checksSchema", "data.json — Mailboxes array", "pass", `${count.toLocaleString()} mailbox records`);
-            }
-            const hasGuid = mailboxes.slice(0, 3).every(m =>
-                (m.ExchangeGuid || m.exchangeGuid) && (m.PrimarySmtpAddress || m.primarySmtpAddress)
-            );
-            addResult("checksSchema", "data.json — Mailbox fields", hasGuid ? "pass" : "warn",
-                hasGuid ? "ExchangeGuid + PrimarySmtpAddress present on sampled records" : "Missing ExchangeGuid or PrimarySmtpAddress in first 3 records");
-
-            const hasCurrent = mailboxes.slice(0, 3).every(m => {
-                const current = getCurrentRecord(m);
-                return hasAnyProperty(current, ["totalGB", "TotalGB", "SizeGB", "sizeGB"]);
-            });
-            addResult("checksSchema", "data.json — current metrics", hasCurrent ? "pass" : "warn",
-                hasCurrent ? "Current storage metrics present in sampled records" : "Current storage metrics missing in sampled records");
-
-            const hasQuota = mailboxes.slice(0, 3).every(m => {
-                const current = getCurrentRecord(m);
-                return hasAnyProperty(current, ["quotaGB", "QuotaGB", "ProhibitSendReceiveQuota"]) ||
-                    hasAnyProperty(m, ["quotaGB", "QuotaGB", "ProhibitSendReceiveQuota"]);
-            });
-            addResult("checksSchema", "data.json — quota metrics", hasQuota ? "pass" : "warn",
-                hasQuota ? "Quota metrics present in sampled records" : "Quota metrics missing in sampled records");
-
-            const archiveUnavailable = mailboxes.some(m =>
-                (m.DataAvailability ?? m.dataAvailability)?.UnavailableFields?.includes("ArchiveSizeGB"));
-            const hasArchive = mailboxes.slice(0, 3).every(m => {
-                const current = getCurrentRecord(m);
-                return hasAnyProperty(current, ["archiveSizeGB", "ArchiveSizeGB", "Archive"]) ||
-                    hasAnyProperty(m, ["archiveSizeGB", "ArchiveSizeGB", "Archive"]);
-            });
-            addResult("checksSchema", "data.json — archive metrics", hasArchive ? "pass" : "warn",
-                hasArchive ? "Archive metrics present in sampled records" : archiveUnavailable
-                    ? "Archive metrics explicitly unavailable from Graph; null is not zero."
-                    : "Archive metrics missing in sampled records");
-
-            const hasUsage = mailboxes.slice(0, 3).every(m => {
-                const current = getCurrentRecord(m);
-                return hasAnyProperty(current, ["usagePercent", "UsagePercent"]);
-            });
-            addResult("checksSchema", "data.json — usage metrics", hasUsage ? "pass" : "warn",
-                hasUsage ? "Usage metrics present in sampled records" : "Usage metrics missing in sampled records");
-
-            const hasCurrentContainer = mailboxes.slice(0, 3).every(m =>
-                m.current || m.Current ||
-                hasAnyProperty(m, ["TotalGB", "totalGB", "SizeGB", "QuotaGB", "UsagePercent"])
-            );
-            addResult("checksSchema", "data.json — current container", hasCurrentContainer ? "pass" : "warn",
-                hasCurrentContainer ? "Current mailbox payload shape is supported" : "Current mailbox payload shape looks incomplete");
-
-            const genUtc = json.GeneratedUtc || json.generatedUtc;
-            addResult("checksSchema", "data.json — GeneratedUtc", genUtc ? "pass" : "warn",
-                genUtc ? `Generated: ${new Date(genUtc).toLocaleString()}` : "GeneratedUtc field missing");
-
-            const hasLicensingAssessment = mailboxes.slice(0, 3).every(m => {
-                const licensing = m.licensing || m.Licensing || {};
-                return hasAnyProperty(licensing, ["LicenseRequired", "licenseRequired", "HasLicense", "hasLicense"]);
-            });
-            addResult("checksSchema", "data.json — licensing assessment", hasLicensingAssessment ? "pass" : "warn",
-                hasLicensingAssessment ? "License requirement/assignment fields present in sampled records." : "Licensing assessment fields missing in sampled records.");
-
-            const hasRetentionCatalog = Array.isArray(json?.RetentionPolicies) || Array.isArray(json?.retentionPolicies);
-            addResult("checksSchema", "data.json — retention policy catalog", hasRetentionCatalog ? "pass" : "warn",
-                hasRetentionCatalog ? "RetentionPolicies catalog is present." : "RetentionPolicies catalog is missing.");
-
-            if (dashboardSchema) {
-                const schemaOk = validateAgainstDashboardSchema(json, "Mailboxes");
-                addResult("checksSchema", "data.json — schema required fields", schemaOk.ok ? "pass" : "fail", schemaOk.detail);
-            }
-        } catch (e) {
-            addResult("checksSchema", "data.json — parse", "fail", e.message);
+async function checkDataJson(url) {
+    const r = await fetchCheck("checksData", "data.json — HTTP", url);
+    if (!r) return;
+    try {
+        const json = await r.json();
+        const hasMailboxArray = Array.isArray(json?.Mailboxes) || Array.isArray(json?.mailboxes);
+        const mailboxes = getMailboxArray(json);
+        const graphMetadata = mailboxes.map(mailbox => mailbox.DataAvailability ?? mailbox.dataAvailability)
+            .filter(metadata => metadata?.Source === "MicrosoftGraph");
+        const sourceNotice = document.getElementById("dataAvailabilityStatus");
+        sourceNotice.hidden = graphMetadata.length === 0;
+        if (graphMetadata.length > 0) {
+            const dates = [...new Set(graphMetadata.map(metadata => metadata.ReportRefreshDate))].sort();
+            const fields = [...new Set(graphMetadata.flatMap(metadata => metadata.UnavailableFields || []))];
+            sourceNotice.innerHTML = `<div><strong>Microsoft Graph usage report refresh: ${escHtml(dates.join(", "))}</strong><span>Reports are delayed, not live statistics. Unavailable fields (not zero): ${escHtml(fields.join(", "))}.</span></div>`;
         }
+        const count = mailboxes.length;
+        if (!hasMailboxArray) {
+            addResult("checksSchema", "data.json — Mailboxes array", "fail", "Missing Mailboxes array");
+        } else {
+            addResult("checksSchema", "data.json — Mailboxes array", "pass", `${count.toLocaleString()} mailbox records`);
+        }
+        const hasGuid = mailboxes.slice(0, 3).every(m =>
+            (m.ExchangeGuid || m.exchangeGuid) && (m.PrimarySmtpAddress || m.primarySmtpAddress)
+        );
+        addResult("checksSchema", "data.json — Mailbox fields", hasGuid ? "pass" : "warn",
+            hasGuid ? "ExchangeGuid + PrimarySmtpAddress present on sampled records" : "Missing ExchangeGuid or PrimarySmtpAddress in first 3 records");
+
+        const hasCurrent = mailboxes.slice(0, 3).every(m => {
+            const current = getCurrentRecord(m);
+            return hasAnyProperty(current, ["totalGB", "TotalGB", "SizeGB", "sizeGB"]);
+        });
+        addResult("checksSchema", "data.json — current metrics", hasCurrent ? "pass" : "warn",
+            hasCurrent ? "Current storage metrics present in sampled records" : "Current storage metrics missing in sampled records");
+
+        const hasQuota = mailboxes.slice(0, 3).every(m => {
+            const current = getCurrentRecord(m);
+            return hasAnyProperty(current, ["quotaGB", "QuotaGB", "ProhibitSendReceiveQuota"]) ||
+                hasAnyProperty(m, ["quotaGB", "QuotaGB", "ProhibitSendReceiveQuota"]);
+        });
+        addResult("checksSchema", "data.json — quota metrics", hasQuota ? "pass" : "warn",
+            hasQuota ? "Quota metrics present in sampled records" : "Quota metrics missing in sampled records");
+
+        const archiveUnavailable = mailboxes.some(m =>
+            (m.DataAvailability ?? m.dataAvailability)?.UnavailableFields?.includes("ArchiveSizeGB"));
+        const hasArchive = mailboxes.slice(0, 3).every(m => {
+            const current = getCurrentRecord(m);
+            return hasAnyProperty(current, ["archiveSizeGB", "ArchiveSizeGB", "Archive"]) ||
+                hasAnyProperty(m, ["archiveSizeGB", "ArchiveSizeGB", "Archive"]);
+        });
+        addResult("checksSchema", "data.json — archive metrics", hasArchive ? "pass" : "warn",
+            hasArchive ? "Archive metrics present in sampled records" : archiveUnavailable
+                ? "Archive metrics explicitly unavailable from Graph; null is not zero."
+                : "Archive metrics missing in sampled records");
+
+        const hasUsage = mailboxes.slice(0, 3).every(m => {
+            const current = getCurrentRecord(m);
+            return hasAnyProperty(current, ["usagePercent", "UsagePercent"]);
+        });
+        addResult("checksSchema", "data.json — usage metrics", hasUsage ? "pass" : "warn",
+            hasUsage ? "Usage metrics present in sampled records" : "Usage metrics missing in sampled records");
+
+        const hasCurrentContainer = mailboxes.slice(0, 3).every(m =>
+            m.current || m.Current ||
+            hasAnyProperty(m, ["TotalGB", "totalGB", "SizeGB", "QuotaGB", "UsagePercent"])
+        );
+        addResult("checksSchema", "data.json — current container", hasCurrentContainer ? "pass" : "warn",
+            hasCurrentContainer ? "Current mailbox payload shape is supported" : "Current mailbox payload shape looks incomplete");
+
+        const genUtc = json.GeneratedUtc || json.generatedUtc;
+        addResult("checksSchema", "data.json — GeneratedUtc", genUtc ? "pass" : "warn",
+            genUtc ? `Generated: ${new Date(genUtc).toLocaleString()}` : "GeneratedUtc field missing");
+
+        const hasLicensingAssessment = mailboxes.slice(0, 3).every(m => {
+            const licensing = m.licensing || m.Licensing || {};
+            return hasAnyProperty(licensing, ["LicenseRequired", "licenseRequired", "HasLicense", "hasLicense"]);
+        });
+        addResult("checksSchema", "data.json — licensing assessment", hasLicensingAssessment ? "pass" : "warn",
+            hasLicensingAssessment ? "License requirement/assignment fields present in sampled records." : "Licensing assessment fields missing in sampled records.");
+
+        const hasRetentionCatalog = Array.isArray(json?.RetentionPolicies) || Array.isArray(json?.retentionPolicies);
+        addResult("checksSchema", "data.json — retention policy catalog", hasRetentionCatalog ? "pass" : "warn",
+            hasRetentionCatalog ? "RetentionPolicies catalog is present." : "RetentionPolicies catalog is missing.");
+
+        if (dashboardSchema) {
+            const schemaOk = validateAgainstDashboardSchema(json, "Mailboxes");
+            addResult("checksSchema", "data.json — schema required fields", schemaOk.ok ? "pass" : "fail", schemaOk.detail);
+        }
+    } catch (e) {
+        addResult("checksSchema", "data.json — parse", "fail", e.message);
     }
+}
 
-    async function checkHistoryJson(url) {
-        const r = await fetchCheck("checksData", "history.json — HTTP", url);
-        if (!r) return;
-        try {
-            const json = await r.json();
-            const hist = json.MailboxHistory || json.mailboxHistory;
-            if (!Array.isArray(hist)) {
-                addResult("checksSchema", "history.json — MailboxHistory array", "fail", "Missing MailboxHistory array");
-            } else {
-                addResult("checksSchema", "history.json — MailboxHistory array", "pass", `${hist.length.toLocaleString()} history entries`);
-                const samplesOk = hist.slice(0, 3).every(e => Array.isArray(e.Samples || e.samples) && (e.Samples || e.samples).length > 0);
-                addResult("checksSchema", "history.json — Samples arrays", samplesOk ? "pass" : "warn",
-                    samplesOk ? "Samples arrays present in sampled entries" : "Samples arrays missing or empty in first 3 entries");
-            }
-
-            if (dashboardSchema) {
-                const schemaOk = validateAgainstDashboardSchema(json, "MailboxHistory");
-                addResult("checksSchema", "history.json — schema required fields", schemaOk.ok ? "pass" : "fail", schemaOk.detail);
-            }
-
-            const hasRetentionCatalog = Array.isArray(json?.RetentionPolicies) || Array.isArray(json?.retentionPolicies);
-            addResult("checksSchema", "history.json — retention policy catalog", hasRetentionCatalog ? "pass" : "warn",
-                hasRetentionCatalog ? "RetentionPolicies catalog is present." : "RetentionPolicies catalog is missing.");
-        } catch (e) {
-            addResult("checksSchema", "history.json — parse", "fail", e.message);
+async function checkHistoryJson(url) {
+    const r = await fetchCheck("checksData", "history.json — HTTP", url);
+    if (!r) return;
+    try {
+        const json = await r.json();
+        const hist = json.MailboxHistory || json.mailboxHistory;
+        if (!Array.isArray(hist)) {
+            addResult("checksSchema", "history.json — MailboxHistory array", "fail", "Missing MailboxHistory array");
+        } else {
+            addResult("checksSchema", "history.json — MailboxHistory array", "pass", `${hist.length.toLocaleString()} history entries`);
+            const samplesOk = hist.slice(0, 3).every(e => Array.isArray(e.Samples || e.samples) && (e.Samples || e.samples).length > 0);
+            addResult("checksSchema", "history.json — Samples arrays", samplesOk ? "pass" : "warn",
+                samplesOk ? "Samples arrays present in sampled entries" : "Samples arrays missing or empty in first 3 entries");
         }
+
+        if (dashboardSchema) {
+            const schemaOk = validateAgainstDashboardSchema(json, "MailboxHistory");
+            addResult("checksSchema", "history.json — schema required fields", schemaOk.ok ? "pass" : "fail", schemaOk.detail);
+        }
+
+        const hasRetentionCatalog = Array.isArray(json?.RetentionPolicies) || Array.isArray(json?.retentionPolicies);
+        addResult("checksSchema", "history.json — retention policy catalog", hasRetentionCatalog ? "pass" : "warn",
+            hasRetentionCatalog ? "RetentionPolicies catalog is present." : "RetentionPolicies catalog is missing.");
+    } catch (e) {
+        addResult("checksSchema", "history.json — parse", "fail", e.message);
     }
+}
 
-    async function checkPublishedSchemaFile() {
-        const response = await fetchCheck("checksSchema", `${SCHEMA_FILE.name} — HTTP`, SCHEMA_FILE.url);
-        if (!response) {
-            return;
-        }
+async function checkPublishedSchemaFile() {
+    const response = await fetchCheck("checksSchema", `${SCHEMA_FILE.name} — HTTP`, SCHEMA_FILE.url);
+    if (!response) return;
 
-        try {
-            dashboardSchema = await response.json();
-            const requiredRoot = Array.isArray(dashboardSchema.required) ? dashboardSchema.required : [];
-            const hasGeneratedUtc = requiredRoot.includes("GeneratedUtc");
-            const hasDefs = dashboardSchema.$defs && typeof dashboardSchema.$defs === "object";
-            addResult(
-                "checksSchema",
-                `${SCHEMA_FILE.name} — parse`,
-                hasGeneratedUtc && hasDefs ? "pass" : "fail",
-                hasGeneratedUtc && hasDefs
-                    ? "Schema parsed and contains required root/definitions."
-                    : "Schema parsed but missing expected root requirements."
-            );
-        } catch (e) {
-            dashboardSchema = null;
-            addResult("checksSchema", `${SCHEMA_FILE.name} — parse`, "fail", e.message);
-        }
+    try {
+        dashboardSchema = await response.json();
+        const requiredRoot = Array.isArray(dashboardSchema.required) ? dashboardSchema.required : [];
+        const hasGeneratedUtc = requiredRoot.includes("GeneratedUtc");
+        const hasDefs = dashboardSchema.$defs && typeof dashboardSchema.$defs === "object";
+        addResult(
+            "checksSchema",
+            `${SCHEMA_FILE.name} — parse`,
+            hasGeneratedUtc && hasDefs ? "pass" : "fail",
+            hasGeneratedUtc && hasDefs
+                ? "Schema parsed and contains required root/definitions."
+                : "Schema parsed but missing expected root requirements."
+        );
+    } catch (e) {
+        dashboardSchema = null;
+        addResult("checksSchema", `${SCHEMA_FILE.name} — parse`, "fail", e.message);
     }
+}
 
-    function validateAgainstDashboardSchema(payload, collectionName) {
-        const hasGenerated = payload && (payload.GeneratedUtc !== undefined && payload.GeneratedUtc !== null);
-        if (!hasGenerated) {
-            return { ok: false, detail: "Missing GeneratedUtc." };
-        }
+function validateAgainstDashboardSchema(payload, collectionName) {
+    const hasGenerated = payload && (payload.GeneratedUtc !== undefined && payload.GeneratedUtc !== null);
+    if (!hasGenerated) return { ok: false, detail: "Missing GeneratedUtc." };
 
-        const collection = payload ? payload[collectionName] : null;
-        if (!Array.isArray(collection)) {
-            return { ok: false, detail: `Missing ${collectionName} array.` };
-        }
+    const collection = payload ? payload[collectionName] : null;
+    if (!Array.isArray(collection)) return { ok: false, detail: `Missing ${collectionName} array.` };
 
-        const first = collection[0];
-        if (!first || typeof first !== "object") {
-            return { ok: true, detail: `${collectionName} is valid but currently empty.` };
-        }
+    const first = collection[0];
+    if (!first || typeof first !== "object") return { ok: true, detail: `${collectionName} is valid but currently empty.` };
 
-        if (collectionName === "Mailboxes") {
-            const hasRequired = first.ExchangeGuid && first.PrimarySmtpAddress && first.DisplayName && first.current;
-            return {
-                ok: Boolean(hasRequired),
-                detail: hasRequired
-                    ? "Mailbox records include required identity/current fields."
-                    : "Mailbox records are missing one or more required fields (ExchangeGuid, PrimarySmtpAddress, DisplayName, current)."
-            };
-        }
-
-        const hasRequired = first.ExchangeGuid && first.PrimarySmtpAddress && first.DisplayName && Array.isArray(first.Samples);
+    if (collectionName === "Mailboxes") {
+        const hasRequired = first.ExchangeGuid && first.PrimarySmtpAddress && first.DisplayName && first.current;
         return {
             ok: Boolean(hasRequired),
             detail: hasRequired
-                ? "History records include required identity/samples fields."
-                : "History records are missing one or more required fields (ExchangeGuid, PrimarySmtpAddress, DisplayName, Samples)."
+                ? "Mailbox records include required identity/current fields."
+                : "Mailbox records are missing one or more required fields (ExchangeGuid, PrimarySmtpAddress, DisplayName, current)."
         };
     }
 
-    async function checkThemeFile(url) {
-        const name = url.split("/").pop();
-        const r = await fetchCheck("checksThemes", name, url);
-        if (!r) return;
-        try {
-            let text = await r.text();
-            // Strip JSONC comments and parse
-            let result = ""; let inStr = false; let i = 0;
-            while (i < text.length) {
-                if (inStr) {
-                    if (text[i] === "\\" && i+1<text.length){ result+=text[i]+text[i+1]; i+=2; continue; }
-                    if (text[i] === "\"") inStr = false;
-                    result += text[i++];
-                } else {
-                    if (text[i] === "\"") { inStr=true; result+=text[i++]; continue; }
-                    if (text[i]==="/"&&text[i+1]==="/"){while(i<text.length&&text[i]!=="\n")i++;continue;}
-                    if (text[i]==="/"&&text[i+1]==="*"){while(i<text.length&&!(text[i]==="*"&&text[i+1]==="/"))i++;i+=2;continue;}
-                    result+=text[i++];
-                }
-            }
-            result = result.replace(/,(\s*[}\]])/g,"$1");
-            const parsed = JSON.parse(result);
-            const colorCount = Object.keys(parsed.colors || {}).length;
-            addResult("checksThemes", `${name} — parse`, "pass",
-                `type="${parsed.type || "?"}", ${colorCount} color tokens`);
-        } catch (e) {
-            addResult("checksThemes", `${name} — parse`, "fail", e.message);
-        }
-    }
+    const hasRequired = first.ExchangeGuid && first.PrimarySmtpAddress && first.DisplayName && Array.isArray(first.Samples);
+    return {
+        ok: Boolean(hasRequired),
+        detail: hasRequired
+            ? "History records include required identity/samples fields."
+            : "History records are missing one or more required fields (ExchangeGuid, PrimarySmtpAddress, DisplayName, Samples)."
+    };
+}
 
-    async function checkConfig(name, url) {
-        try {
-            const r = await fetch(url + "?v=" + Date.now(), { cache: "no-store" });
-            if (r.ok) {
-                try {
-                    const json = await r.json();
-                    const keys = Object.keys(json);
-                    addResult("checksConfig", name, "pass", `${keys.length} config keys: ${keys.slice(0, 6).join(", ")}${keys.length > 6 ? "…" : ""}`);
-                } catch(e) {
-                    addResult("checksConfig", name, "warn", "File exists but is not valid JSON: " + e.message);
-                }
+async function checkModernThemes() {
+    const r = await fetchCheck("checksThemes", "modern/themes.json", "modern/themes.json");
+    if (!r) return;
+    try {
+        const parsed = await r.json();
+        const ok = Array.isArray(parsed) && parsed.length > 0;
+        addResult("checksThemes", "modern/themes.json — parse", ok ? "pass" : "fail",
+            ok ? `${parsed.length} ECC theme palettes loaded` : "Expected non-empty theme array");
+    } catch (e) {
+        addResult("checksThemes", "modern/themes.json — parse", "fail", e.message);
+    }
+}
+
+async function checkThemeFile(url) {
+    const name = url.split("/").pop();
+    const r = await fetchCheck("checksThemes", name, url);
+    if (!r) return;
+    try {
+        let text = await r.text();
+        let result = ""; let inStr = false; let i = 0;
+        while (i < text.length) {
+            if (inStr) {
+                if (text[i] === "\\" && i + 1 < text.length) { result += text[i] + text[i + 1]; i += 2; continue; }
+                if (text[i] === "\"") inStr = false;
+                result += text[i++];
             } else {
-                addResult("checksConfig", name, "warn",
-                    `HTTP ${r.status} — file is outside the web root and cannot be served directly. ` +
-                    "This is expected for Collector/ config files.");
-            }
-        } catch (e) {
-            addResult("checksConfig", name, "warn",
-                "Not reachable from web server (expected for Collector/ files): " + e.message);
-        }
-    }
-
-    function updateSummary() {
-        const p = results.filter(r => r.status === "pass").length;
-        const f = results.filter(r => r.status === "fail").length;
-        const w = results.filter(r => r.status === "warn").length;
-        document.getElementById("countPass").textContent = p;
-        document.getElementById("countFail").textContent = f;
-        document.getElementById("countWarn").textContent = w;
-        document.getElementById("summaryTotal").textContent = `${p+f+w} checks total`;
-        document.getElementById("valSummary").hidden = false;
-
-        const statusEl = document.getElementById("runStatus");
-        if (f > 0) {
-            statusEl.textContent = `${f} check${f>1?"s":""} failed — review below`;
-            statusEl.style.color = "var(--chart-danger)";
-        } else if (w > 0) {
-            statusEl.textContent = `All ${p} checks passed with ${w} warning${w>1?"s":""}`;
-            statusEl.style.color = "var(--chart-warning)";
-        } else {
-            statusEl.textContent = `All ${p} checks passed ✓`;
-            statusEl.style.color = "var(--chart-success)";
-        }
-
-        function calculateThresholdCount(mailboxes, thresholdPercent) {
-            return mailboxes.filter(mailbox => {
-                const current = getCurrentRecord(mailbox);
-                const usage = Number(current.usagePercent ?? current.UsagePercent ?? mailbox.usagePercent ?? mailbox.UsagePercent ?? 0);
-                return Number.isFinite(usage) && usage >= thresholdPercent;
-            }).length;
-        }
-
-        function calculateLicenseGapCount(mailboxes) {
-            return mailboxes.filter(mailbox => {
-                const licensing = mailbox.licensing || mailbox.Licensing || {};
-                const required = licensing.LicenseRequired ?? licensing.licenseRequired;
-                const hasLicense = licensing.HasLicense ?? licensing.hasLicense;
-                return required === true && hasLicense !== true;
-            }).length;
-        }
-
-        function calculateRetentionCatalogCounts(mailboxes) {
-            const map = new Map();
-            mailboxes.forEach(mailbox => {
-                const retention = mailbox.retention || mailbox.Retention || {};
-                const policy = String(retention.RetentionPolicy ?? retention.retentionPolicy ?? "Unassigned").trim() || "Unassigned";
-                map.set(policy, (map.get(policy) || 0) + 1);
-            });
-            return map;
-        }
-
-        function runKnownValueCalculationChecks() {
-            const syntheticMailbox = {
-                current: { totalGB: 25, quotaGB: 50, usagePercent: 50 },
-                licensing: { licenseRequired: true, hasLicense: false },
-                retention: { retentionPolicy: "Policy-A" }
-            };
-
-            const thresholdCount = calculateThresholdCount([syntheticMailbox], 50);
-            addResult("checksCalcs", "Known-value threshold calculation", thresholdCount === 1 ? "pass" : "fail",
-                thresholdCount === 1 ? "Expected threshold count 1 confirmed (50% >= 50)." : `Expected 1 but got ${thresholdCount}.`);
-
-            const licenseGapCount = calculateLicenseGapCount([syntheticMailbox]);
-            addResult("checksCalcs", "Known-value license-gap calculation", licenseGapCount === 1 ? "pass" : "fail",
-                licenseGapCount === 1 ? "Expected license-gap count 1 confirmed." : `Expected 1 but got ${licenseGapCount}.`);
-
-            const retentionCounts = calculateRetentionCatalogCounts([syntheticMailbox]);
-            const policyCount = retentionCounts.get("Policy-A") || 0;
-            addResult("checksCalcs", "Known-value retention catalog count", policyCount === 1 ? "pass" : "fail",
-                policyCount === 1 ? "Expected Policy-A mailbox count 1 confirmed." : `Expected 1 but got ${policyCount}.`);
-        }
-
-        async function checkDataDrivenCalculationConsistency() {
-            try {
-                const response = await fetch("data.json?v=" + Date.now(), { cache: "no-store" });
-                if (!response.ok) {
-                    addResult("checksCalcs", "data.json calculation consistency", "warn", `Unable to load data.json (HTTP ${response.status}).`);
-                    return;
-                }
-
-                const json = await response.json();
-                const mailboxes = getMailboxArray(json);
-                if (mailboxes.length === 0) {
-                    addResult("checksCalcs", "data.json calculation consistency", "warn", "No mailbox records available for calculation checks.");
-                    return;
-                }
-
-                const thresholdBasis = Number(json.CriticalThresholdPercent ?? json.WarningThresholdPercent ?? 94);
-                const calculatedThresholdCount = calculateThresholdCount(mailboxes, thresholdBasis);
-                const declaredThresholdCount = Number(json.ThresholdCount);
-                if (Number.isFinite(declaredThresholdCount)) {
-                    addResult(
-                        "checksCalcs",
-                        "Threshold count consistency",
-                        calculatedThresholdCount === declaredThresholdCount ? "pass" : "fail",
-                        `Calculated ${calculatedThresholdCount}, declared ${declaredThresholdCount} (threshold ${thresholdBasis}%).`
-                    );
-                } else {
-                    addResult("checksCalcs", "Threshold count consistency", "warn", "ThresholdCount is not present in data.json.");
-                }
-
-                const calculatedLicenseGaps = calculateLicenseGapCount(mailboxes);
-                addResult("checksCalcs", "License gap calculation", "pass", `Calculated ${calculatedLicenseGaps} required-license gap(s).`);
-
-                const dataCatalog = Array.isArray(json.RetentionPolicies) ? json.RetentionPolicies : [];
-                if (dataCatalog.length > 0) {
-                    const derivedCounts = calculateRetentionCatalogCounts(mailboxes);
-                    const mismatches = dataCatalog.filter(entry => {
-                        const policyName = String(entry.Name ?? entry.name ?? "").trim();
-                        if (!policyName) return false;
-                        const derived = derivedCounts.get(policyName) || 0;
-                        const declared = Number(entry.MailboxCount ?? entry.mailboxCount ?? 0);
-                        return derived !== declared;
-                    });
-                    addResult(
-                        "checksCalcs",
-                        "Retention policy catalog count consistency",
-                        mismatches.length === 0 ? "pass" : "fail",
-                        mismatches.length === 0
-                            ? "Catalog mailbox counts match mailbox assignments."
-                            : `${mismatches.length} retention policy count mismatch(es) detected.`
-                    );
-                } else {
-                    addResult("checksCalcs", "Retention policy catalog count consistency", "warn", "No RetentionPolicies catalog to cross-check.");
-                }
-            } catch (error) {
-                addResult("checksCalcs", "data.json calculation consistency", "fail", error.message);
+                if (text[i] === "\"") { inStr = true; result += text[i++]; continue; }
+                if (text[i] === "/" && text[i + 1] === "/") { while (i < text.length && text[i] !== "\n") i++; continue; }
+                if (text[i] === "/" && text[i + 1] === "*") { while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++; i += 2; continue; }
+                result += text[i++];
             }
         }
+        result = result.replace(/,(\s*[}\]])/g, "$1");
+        const parsed = JSON.parse(result);
+        const colorCount = Object.keys(parsed.colors || {}).length;
+        addResult("checksThemes", `${name} — parse`, "pass",
+            `type="${parsed.type || "?"}", ${colorCount} color tokens`);
+    } catch (e) {
+        addResult("checksThemes", `${name} — parse`, "fail", e.message);
     }
+}
 
-    async function checkJsDashboard() {
-        // validate.html deliberately does NOT load dashboard.js — check syntax via fetch instead
-        try {
-            const r = await fetch("dashboard.js?v=" + Date.now(), { cache: "no-store" });
-            const src = await r.text();
+async function checkConfig(name, url) {
+    try {
+        const r = await fetch(url + "?v=" + Date.now(), { cache: "no-store" });
+        if (r.ok) {
             try {
-                new Function(src);
-                const fnCount = (src.match(/^function /gm) || []).length;
-                addResult("checksData", "dashboard.js — syntax check", "pass",
-                    `No syntax errors detected. ${fnCount} top-level functions found.`);
+                const json = await r.json();
+                const keys = Object.keys(json);
+                addResult("checksConfig", name, "pass", `${keys.length} config keys: ${keys.slice(0, 6).join(", ")}${keys.length > 6 ? "…" : ""}`);
             } catch (e) {
-                addResult("checksData", "dashboard.js — syntax check", "fail", e.message);
+                addResult("checksConfig", name, "warn", "File exists but is not valid JSON: " + e.message);
             }
-        } catch (e) {
-            addResult("checksData", "dashboard.js — syntax check", "fail", e.message);
+        } else {
+            addResult("checksConfig", name, "warn",
+                `HTTP ${r.status} — file is outside the web root and cannot be served directly. ` +
+                "This is expected for Collector/ config files.");
         }
+    } catch (e) {
+        addResult("checksConfig", name, "warn",
+            "Not reachable from web server (expected for Collector/ files): " + e.message);
     }
+}
 
-    async function runAllChecks() {
-        results = [];
-        document.getElementById("dataAvailabilityStatus").hidden = true;
-        document.getElementById("runBtn").disabled = true;
-        document.getElementById("runStatus").textContent = "Running…";
-        document.getElementById("runStatus").style.color = "";
-        ["checksPages","checksData","checksSchema","checksThemes","checksCalcs","checksConfig"].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.innerHTML = "";
-        });
-        document.getElementById("valSummary").hidden = true;
+function calculateThresholdCount(mailboxes, thresholdPercent) {
+    return mailboxes.filter(mailbox => {
+        const current = getCurrentRecord(mailbox);
+        const usage = Number(current.usagePercent ?? current.UsagePercent ?? mailbox.usagePercent ?? mailbox.UsagePercent ?? 0);
+        return Number.isFinite(usage) && usage >= thresholdPercent;
+    }).length;
+}
 
-        // Page availability
-        await Promise.all(PAGES.map(p => fetchCheck("checksPages", p.name, p.url)));
+function calculateLicenseGapCount(mailboxes) {
+    return mailboxes.filter(mailbox => {
+        const licensing = mailbox.licensing || mailbox.Licensing || {};
+        const required = licensing.LicenseRequired ?? licensing.licenseRequired;
+        const hasLicense = licensing.HasLicense ?? licensing.hasLicense;
+        return required === true && hasLicense !== true;
+    }).length;
+}
 
-        // Data files (schema checks happen inside)
-        await checkPublishedSchemaFile();
-        await checkDataJson("data.json");
-        await checkHistoryJson("history.json");
+function calculateRetentionCatalogCounts(mailboxes) {
+    const map = new Map();
+    mailboxes.forEach(mailbox => {
+        const retention = mailbox.retention || mailbox.Retention || {};
+        const policy = String(retention.RetentionPolicy ?? retention.retentionPolicy ?? "Unassigned").trim() || "Unassigned";
+        map.set(policy, (map.get(policy) || 0) + 1);
+    });
+    return map;
+}
 
-        // JS runtime check
-        await checkJsDashboard();
+function runKnownValueCalculationChecks() {
+    const syntheticMailbox = {
+        current: { totalGB: 25, quotaGB: 50, usagePercent: 50 },
+        licensing: { licenseRequired: true, hasLicense: false },
+        retention: { retentionPolicy: "Policy-A" }
+    };
 
-        // Theme files
-        await Promise.all(THEME_FILES.map(f => checkThemeFile(f)));
+    const thresholdCount = calculateThresholdCount([syntheticMailbox], 50);
+    addResult("checksCalcs", "Known-value threshold calculation", thresholdCount === 1 ? "pass" : "fail",
+        thresholdCount === 1 ? "Expected threshold count 1 confirmed (50% >= 50)." : `Expected 1 but got ${thresholdCount}.`);
 
-        // Calculation checks
-        runKnownValueCalculationChecks();
-        await checkDataDrivenCalculationConsistency();
+    const licenseGapCount = calculateLicenseGapCount([syntheticMailbox]);
+    addResult("checksCalcs", "Known-value license-gap calculation", licenseGapCount === 1 ? "pass" : "fail",
+        licenseGapCount === 1 ? "Expected license-gap count 1 confirmed." : `Expected 1 but got ${licenseGapCount}.`);
 
-        // Config
-        await Promise.all(CONFIG_URLS.map(c => checkConfig(c.name, c.url)));
+    const retentionCounts = calculateRetentionCatalogCounts([syntheticMailbox]);
+    const policyCount = retentionCounts.get("Policy-A") || 0;
+    addResult("checksCalcs", "Known-value retention catalog count", policyCount === 1 ? "pass" : "fail",
+        policyCount === 1 ? "Expected Policy-A mailbox count 1 confirmed." : `Expected 1 but got ${policyCount}.`);
+}
 
-        updateSummary();
-        document.getElementById("runBtn").disabled = false;
+async function checkDataDrivenCalculationConsistency() {
+    try {
+        const response = await fetch("data.json?v=" + Date.now(), { cache: "no-store" });
+        if (!response.ok) {
+            addResult("checksCalcs", "data.json calculation consistency", "warn", `Unable to load data.json (HTTP ${response.status}).`);
+            return;
+        }
+
+        const json = await response.json();
+        const mailboxes = getMailboxArray(json);
+        if (mailboxes.length === 0) {
+            addResult("checksCalcs", "data.json calculation consistency", "warn", "No mailbox records available for calculation checks.");
+            return;
+        }
+
+        const thresholdBasis = Number(json.CriticalThresholdPercent ?? json.WarningThresholdPercent ?? 94);
+        const calculatedThresholdCount = calculateThresholdCount(mailboxes, thresholdBasis);
+        const declaredThresholdCount = Number(json.ThresholdCount);
+        if (Number.isFinite(declaredThresholdCount)) {
+            addResult(
+                "checksCalcs",
+                "Threshold count consistency",
+                calculatedThresholdCount === declaredThresholdCount ? "pass" : "fail",
+                `Calculated ${calculatedThresholdCount}, declared ${declaredThresholdCount} (threshold ${thresholdBasis}%).`
+            );
+        } else {
+            addResult("checksCalcs", "Threshold count consistency", "warn", "ThresholdCount is not present in data.json.");
+        }
+
+        const calculatedLicenseGaps = calculateLicenseGapCount(mailboxes);
+        addResult("checksCalcs", "License gap calculation", "pass", `Calculated ${calculatedLicenseGaps} required-license gap(s).`);
+
+        const dataCatalog = Array.isArray(json.RetentionPolicies) ? json.RetentionPolicies : [];
+        if (dataCatalog.length > 0) {
+            const derivedCounts = calculateRetentionCatalogCounts(mailboxes);
+            const mismatches = dataCatalog.filter(entry => {
+                const policyName = String(entry.Name ?? entry.name ?? "").trim();
+                if (!policyName) return false;
+                const derived = derivedCounts.get(policyName) || 0;
+                const declared = Number(entry.MailboxCount ?? entry.mailboxCount ?? 0);
+                return derived !== declared;
+            });
+            addResult(
+                "checksCalcs",
+                "Retention policy catalog count consistency",
+                mismatches.length === 0 ? "pass" : "fail",
+                mismatches.length === 0
+                    ? "Catalog mailbox counts match mailbox assignments."
+                    : `${mismatches.length} retention policy count mismatch(es) detected.`
+            );
+        } else {
+            addResult("checksCalcs", "Retention policy catalog count consistency", "warn", "No RetentionPolicies catalog to cross-check.");
+        }
+    } catch (error) {
+        addResult("checksCalcs", "data.json calculation consistency", "fail", error.message);
     }
+}
 
-    // Auto-run on load
-    window.addEventListener("DOMContentLoaded", runAllChecks);
-    </script>
+function updateSummary() {
+    const p = results.filter(r => r.status === "pass").length;
+    const f = results.filter(r => r.status === "fail").length;
+    const w = results.filter(r => r.status === "warn").length;
+    document.getElementById("countPass").textContent = p;
+    document.getElementById("countFail").textContent = f;
+    document.getElementById("countWarn").textContent = w;
+    document.getElementById("summaryTotal").textContent = p + f + w;
+    document.getElementById("valSummary").hidden = false;
+
+    const statusEl = document.getElementById("runStatus");
+    if (f > 0) {
+        statusEl.textContent = `${f} check${f > 1 ? "s" : ""} failed — review below`;
+        statusEl.style.color = "var(--crit)";
+    } else if (w > 0) {
+        statusEl.textContent = `All ${p} checks passed with ${w} warning${w > 1 ? "s" : ""}`;
+        statusEl.style.color = "var(--warn)";
+    } else {
+        statusEl.textContent = `All ${p} checks passed ✓`;
+        statusEl.style.color = "var(--ok)";
+    }
+}
+
+async function checkJsSyntax(name, url) {
+    try {
+        const r = await fetch(url + "?v=" + Date.now(), { cache: "no-store" });
+        const src = await r.text();
+        try {
+            new Function(src);
+            const fnCount = (src.match(/^function /gm) || []).length;
+            addResult("checksData", `${name} — syntax check`, "pass",
+                `No syntax errors detected. ${fnCount} top-level functions found.`);
+        } catch (e) {
+            addResult("checksData", `${name} — syntax check`, "fail", e.message);
+        }
+    } catch (e) {
+        addResult("checksData", `${name} — syntax check`, "fail", e.message);
+    }
+}
+
+async function runAllChecks() {
+    results = [];
+    document.getElementById("dataAvailabilityStatus").hidden = true;
+    document.getElementById("runBtn").disabled = true;
+    document.getElementById("runStatus").textContent = "Running…";
+    document.getElementById("runStatus").style.color = "";
+    ["checksPages", "checksData", "checksSchema", "checksThemes", "checksCalcs", "checksConfig"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = "";
+    });
+    document.getElementById("valSummary").hidden = true;
+
+    await Promise.all(PAGES.map(p => fetchCheck("checksPages", p.name, p.url)));
+    await checkPublishedSchemaFile();
+    await checkDataJson("data.json");
+    await checkHistoryJson("history.json");
+    await Promise.all([
+        checkJsSyntax("dashboard.js", "dashboard.js"),
+        checkJsSyntax("modern/modern.js", "modern/modern.js"),
+        checkJsSyntax("modern/reporting.js", "modern/reporting.js")
+    ]);
+    await checkModernThemes();
+    await Promise.all(THEME_FILES.map(f => checkThemeFile(f)));
+    runKnownValueCalculationChecks();
+    await checkDataDrivenCalculationConsistency();
+    await Promise.all(CONFIG_URLS.map(c => checkConfig(c.name, c.url)));
+
+    updateSummary();
+    document.getElementById("runBtn").disabled = false;
+}
+
+window.addEventListener("DOMContentLoaded", runAllChecks);
+</script>
 </body>
 </html>
