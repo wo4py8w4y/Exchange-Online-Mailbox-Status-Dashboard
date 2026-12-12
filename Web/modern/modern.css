@@ -348,6 +348,21 @@ button, input, select { font: inherit; color: inherit; }
 .chart .bar { transition: opacity 0.15s ease; }
 .chart .bar:hover { opacity: 0.8; }
 
+.quota-orbit-graphic { max-width: 290px; margin: -8px auto 0; }
+.orbit-guide { fill: none; stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 5; }
+.orbit-track { stroke: var(--muted); stroke-width: 3; stroke-linecap: round; opacity: .5; }
+.orbit-value { stroke-width: 7; stroke-linecap: round; }
+.chart text.orbit-index { fill: var(--text-2); font-size: 11px; font-weight: 700; }
+.chart text.orbit-total { fill: var(--text); font-size: 25px; font-weight: 750; }
+.chart text.orbit-caption { fill: var(--text-2); font-size: 10px; }
+.orbit-scale, .orbit-excluded { margin: 0 0 12px; color: var(--text-2); font-size: 11px; text-align: center; }
+.orbit-excluded { margin: 12px 0 0; text-align: left; }
+.orbit-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.orbit-legend li { display: grid; grid-template-columns: 19px 8px 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.orbit-number { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.orbit-swatch { width: 8px; height: 8px; border-radius: 50%; }
+.orbit-legend strong { font-variant-numeric: tabular-nums; }
+
 .donut-wrap { display: grid; grid-template-columns: 180px 1fr; gap: 18px; align-items: center; }
 .chart text.donut-center-value { font-family: var(--font-display); font-size: 30px; font-weight: 700; fill: var(--text); }
 .chart text.donut-center-label { font-size: 12px; fill: var(--text-3); }
