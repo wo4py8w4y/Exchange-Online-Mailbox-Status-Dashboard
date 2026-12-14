@@ -190,6 +190,7 @@ The dashboard displays report limitations and refresh dates.
 Graph uses paged requests rather than Exchange workers, so do not use `-Parallel`,
 `-ThrottleLimit`, `-BatchSize`, or `-KeepWorkerFiles`. Invalid mappings, unreadable existing history,
 missing report rows, or request failures abort without partially replacing history.
+<img width="2403" height="3709" alt="image" src="https://github.com/user-attachments/assets/e9f88546-08ef-435a-b9e3-f439774fff9d" />
 
 ---
 
@@ -401,6 +402,7 @@ Options the configuration cannot support are greyed out with the reason.
 > behind your editor window.
 
 Set `Authentication.Mode` to a specific value for unattended runs so no menu appears.
+<img width="2403" height="1330" alt="image" src="https://github.com/user-attachments/assets/68000e31-5d9c-48fb-b230-41f34c6b0e9b" />
 
 ---
 
@@ -733,6 +735,7 @@ from the same dataset. Scopes are defined in `Web/scopes.json`:
   ]
 }
 ```
+<img width="2403" height="1282" alt="image" src="https://github.com/user-attachments/assets/ab452774-b746-4e8f-bcc1-3790c855afb5" />
 
 | Rule | Meaning |
 |---|---|
@@ -894,6 +897,7 @@ Variables:
 StackTrace:
   at Get-MailboxSample, Collect-ExchangeOnlineMailboxes.ps1: line 231
 ```
+<img width="2403" height="1450" alt="image" src="https://github.com/user-attachments/assets/7d42c189-02b7-48b5-a85e-852e8939831b" />
 
 You get the failing script, **the line number**, the command, the local variables at that
 moment, and the stack trace. Any variable whose name looks like a secret — matching
