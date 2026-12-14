@@ -323,9 +323,10 @@ function normaliseMailbox(raw) {
         ? null
         : [].concat(permissionValue || []).filter(p => p && typeof p === "object");
     const quotaGB = toNumber(pick(current, "quotaGB", "QuotaGB"));
-    const totalGB = toNumber(pick(current, "totalGB", "TotalGB", "SizeGB")) ?? 0;
+    const knownTotalGB = toNumber(pick(current, "totalGB", "TotalGB", "SizeGB"));
+    const totalGB = knownTotalGB ?? 0;
     let usagePercent = toNumber(pick(current, "usagePercent", "UsagePercent"));
-    if (usagePercent === null && quotaGB > 0) usagePercent = (totalGB / quotaGB) * 100;
+    if (usagePercent === null && quotaGB > 0 && knownTotalGB !== null) usagePercent = (knownTotalGB / quotaGB) * 100;
     const archiveEnabledValue = pick(current, "archiveEnabled", "ArchiveEnabled");
 
     const m = {
@@ -551,20 +552,42 @@ function areaChart(series, { height = 260, yFormat = fmtGB, label = "Trend" } = 
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(label)}"><defs>${defs}</defs>${grid}${xTicks}${paths}</svg>${legendHtml}`;
 }
 
-function columnChart(bins, { height = 240, label = "Distribution" } = {}) {
-    const W = 400, H = height, L = 34, R = 6, T = 18, B = 30;
-    const max = niceMax(Math.max(1, ...bins.map(b => b.value)));
-    const bw = (W - L - R) / bins.length;
-    const y = v => T + (1 - v / max) * (H - T - B);
-    const grid = [0, 0.5, 1].map(f => `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${y(f * max)}" y2="${y(f * max)}"/><text x="${L - 6}" y="${y(f * max) + 4}" text-anchor="end">${fmtNumber(f * max)}</text>`).join("");
-    const bars = bins.map((b, i) => {
-        const h = y(0) - y(b.value);
-        const bx = L + i * bw + bw * 0.16;
-        return `<rect class="bar" x="${bx}" y="${y(b.value)}" width="${bw * 0.68}" height="${Math.max(0, h)}" rx="6" style="fill:${b.color}"><title>${escapeHtml(b.label)}: ${fmtNumber(b.value)}</title></rect>
-            <text x="${bx + bw * 0.34}" y="${H - 10}" text-anchor="middle" class="axis-label">${escapeHtml(b.label)}</text>
-            ${b.value ? `<text x="${bx + bw * 0.34}" y="${y(b.value) - 6}" text-anchor="middle">${fmtNumber(b.value)}</text>` : ""}`;
+function quotaDistribution(mailboxes) {
+    const bands = [[0, 25], [25, 50], [50, 70], [70, 85], [85, 94], [94, 100], [100, Infinity]];
+    const bins = bands.map(([lo, hi]) => ({
+        label: hi === Infinity ? "100% and above" : `${lo}–<${hi}%`,
+        value: mailboxes.filter(m => m.quotaGB > 0 && Number.isFinite(m.usagePercent) && m.usagePercent >= lo && m.usagePercent < hi).length,
+        color: lo >= 100 ? "var(--over)" : lo >= CRITICAL_THRESHOLD ? "var(--crit)" : lo >= WARNING_THRESHOLD ? "var(--warn)" : "var(--ok)"
+    }));
+    return { bins, excluded: mailboxes.length - bins.reduce((sum, bin) => sum + bin.value, 0) };
+}
+
+function quotaOrbit({ bins, excluded }) {
+    const max = Math.max(1, ...bins.map(bin => bin.value));
+    const total = bins.reduce((sum, bin) => sum + bin.value, 0);
+    const cx = 150, cy = 150, inner = 38, outer = 112;
+    const point = (angle, radius) => [cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius];
+    const guides = [0.5, 1].map(f => `<circle cx="${cx}" cy="${cy}" r="${inner + (outer - inner) * f}" class="orbit-guide"/>`).join("");
+    const spokes = bins.map((bin, i) => {
+        const angle = -Math.PI / 2 + i * 2 * Math.PI / bins.length;
+        const [x1, y1] = point(angle, inner);
+        const [x2, y2] = point(angle, outer);
+        const [x, y] = point(angle, inner + (outer - inner) * bin.value / max);
+        const [lx, ly] = point(angle, 134);
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="orbit-track"/>
+            ${bin.value ? `<line x1="${x1}" y1="${y1}" x2="${x}" y2="${y}" class="orbit-value" style="stroke:${bin.color}"/><circle cx="${x}" cy="${y}" r="5" style="fill:${bin.color}"/>` : ""}
+            <text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="central" class="orbit-index">${i + 1}</text>`;
     }).join("");
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(label)}">${grid}${bars}</svg>`;
+    return `<div class="quota-orbit">
+        <svg class="chart quota-orbit-graphic" viewBox="0 0 300 300" aria-hidden="true">
+            ${guides}${spokes}
+            <text x="${cx}" y="148" text-anchor="middle" class="orbit-total">${fmtNumber(total)}</text>
+            <text x="${cx}" y="165" text-anchor="middle" class="orbit-caption">charted</text>
+        </svg>
+        <p class="orbit-scale">Spoke length = mailbox count · outer guide = ${fmtNumber(max)}</p>
+        <ol class="orbit-legend">${bins.map((bin, i) => `<li><span class="orbit-number">${i + 1}</span><span class="orbit-swatch" style="background:${bin.color}"></span><span>${escapeHtml(bin.label)}</span><strong>${fmtNumber(bin.value)}</strong></li>`).join("")}</ol>
+        <p class="orbit-excluded">${fmtNumber(excluded)} excluded: quota or usage unavailable, unlimited, or outside range.</p>
+    </div>`;
 }
 
 function sparkline(values, color) {
@@ -1208,12 +1231,7 @@ function renderOverview() {
         <p style="margin:12px 0 0;font-size:12px;color:var(--text-3)">Select a status to filter: ${segments.map(s => `<button type="button" class="chip status-${s.key}" data-status="${s.key}" style="border:0;cursor:pointer;margin:2px;${state.view.status === s.key ? "outline:2px solid currentColor" : ""}">${escapeHtml(s.label)}</button>`).join("")}
         ${state.view.status ? `<button type="button" class="chip chip-plain" data-status="" style="border:0;cursor:pointer">Clear</button>` : ""}</p>`;
 
-    const bands = [[0, 25], [25, 50], [50, 70], [70, 85], [85, 94], [94, 100], [100, Infinity]];
-    document.getElementById("distributionChart").innerHTML = columnChart(bands.map(([lo, hi]) => ({
-        label: hi === Infinity ? "100+" : `${lo}–${hi}`,
-        value: rows.filter(m => m.usagePercent !== null && m.quotaGB > 0 && m.usagePercent >= lo && m.usagePercent < hi).length,
-        color: lo >= 100 ? "var(--over)" : lo >= CRITICAL_THRESHOLD ? "var(--crit)" : lo >= WARNING_THRESHOLD ? "var(--warn)" : "var(--ok)"
-    })), { label: "Usage distribution" });
+    document.getElementById("distributionChart").innerHTML = quotaOrbit(quotaDistribution(rows));
 
     document.getElementById("topChart").innerHTML = hbarList([...rows].sort((a, b) => b.totalGB - a.totalGB).slice(0, 8).map(m => ({
         label: m.name, title: m.smtp, value: m.totalGB, display: fmtGB(m.totalGB),

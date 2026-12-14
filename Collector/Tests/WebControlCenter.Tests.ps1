@@ -4,6 +4,38 @@ $webRoot = Join-Path $repositoryRoot "Web"
 $reportingPath = Join-Path $webRoot "modern\reporting.js"
 
 Describe "Exchange Control Center web reporting" {
+    It "preserves missing usage through normalization and quota distribution" {
+        $node = Get-Command node -ErrorAction Stop
+        $modernPath = Join-Path $webRoot "modern\modern.js"
+        $script = @'
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const context = { document: { body: { dataset: {} }, addEventListener() {} }, window: { location: { href: 'http://localhost/' } }, URL };
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
+vm.runInContext(`
+    const records = [0, 24.9, 25, 50, 70, 85, 94, 100, 145]
+        .map(usage => normaliseMailbox({ Current: { QuotaGB: 100, UsagePercent: usage } }));
+    records.push(normaliseMailbox({ Current: { QuotaGB: 100 } }));
+    records.push(normaliseMailbox({ Current: { QuotaGB: 100, SizeGB: 0 } }));
+    records.push(normaliseMailbox({ Current: { QuotaGB: null } }));
+    const distribution = quotaDistribution(records);
+    globalThis.result = { counts: distribution.bins.map(b => b.value), excluded: distribution.excluded,
+        missingUsage: records[9].usagePercent, zeroUsage: records[10].usagePercent,
+        markup: quotaOrbit(distribution), empty: quotaOrbit(quotaDistribution([])) };
+`, context);
+assert.deepStrictEqual(Array.from(context.result.counts), [3, 1, 1, 1, 1, 1, 2]);
+assert.strictEqual(context.result.missingUsage, null);
+assert.strictEqual(context.result.zeroUsage, 0);
+assert.strictEqual(context.result.excluded, 2);
+assert.match(context.result.markup, /outer guide = 3/);
+assert.match(context.result.markup, /100% and above/);
+assert.match(context.result.markup, /2 excluded/);
+assert.doesNotMatch(context.result.empty, /NaN|Infinity/);
+'@
+        & $node.Source -e $script $modernPath
+        $LASTEXITCODE | Should Be 0
+    }
+
     It "builds stable aggregate and report values from normalized mailboxes" {
         $node = Get-Command node -ErrorAction Stop
         $script = @"
